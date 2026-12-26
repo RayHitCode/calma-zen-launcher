@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,7 +48,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.zen.calma.domain.FocusTrackerLogic
 import com.zen.calma.domain.FocusTrackerState
-import com.zen.calma.domain.HabitId
+import com.zen.calma.domain.HabitTemplate
+import com.zen.calma.domain.HabitType
+import com.zen.calma.domain.UserHabit
 import com.zen.calma.domain.WeeklyMilestone
 import com.zen.calma.domain.WinnerQuotes
 import com.zen.calma.ui.CalmaUiState
@@ -58,10 +62,12 @@ fun ZenFocusHubScreen(
   uiState: CalmaUiState,
   initialTab: Int = 0,
   onBack: () -> Unit,
-  onToggleHabit: (HabitId) -> Unit,
-  onIncrementWater: () -> Unit,
-  onDecrementWater: () -> Unit,
-  onSetWaterGoal: (Int) -> Unit,
+  onTapHabit: (UserHabit) -> Unit,
+  onDecrementHabit: (UserHabit) -> Unit,
+  onAddCustomHabit: (name: String, type: HabitType, dailyGoal: Int, unit: String, weeklyTarget: Int) -> Unit,
+  onToggleHabitTemplate: (HabitTemplate) -> Unit,
+  onUpdateHabitGoal: (UserHabit, Int) -> Unit,
+  onRemoveHabit: (String) -> Unit,
   onChangeBigOneThing: (String) -> Unit,
   onChangeDailyOneThing: (String) -> Unit,
   onToggleDailyOneThingDone: () -> Unit,
@@ -87,7 +93,6 @@ fun ZenFocusHubScreen(
         .navigationBarsPadding()
         .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
-      // Cabecera limpia
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -113,7 +118,6 @@ fun ZenFocusHubScreen(
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Selector de 2 pestañas: Lo Único | Hábitos
       Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
@@ -125,7 +129,7 @@ fun ZenFocusHubScreen(
             .padding(4.dp),
           horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-          val tabs = listOf("Lo Único", "Hábitos (${tracker.completedHabitsToday}/4)")
+          val tabs = listOf("Lo Único", "Hábitos (${tracker.completedHabitsToday}/${tracker.totalHabits})")
           tabs.forEachIndexed { index, title ->
             val active = selectedTab == index
             Surface(
@@ -173,16 +177,20 @@ fun ZenFocusHubScreen(
       } else {
         HabitsTrackerTab(
           tracker = tracker,
-          onToggleHabit = onToggleHabit,
-          onIncrementWater = onIncrementWater,
-          onDecrementWater = onDecrementWater,
-          onSetWaterGoal = onSetWaterGoal
+          onTapHabit = onTapHabit,
+          onDecrementHabit = onDecrementHabit,
+          onAddCustomHabit = onAddCustomHabit,
+          onToggleHabitTemplate = onToggleHabitTemplate,
+          onUpdateHabitGoal = onUpdateHabitGoal,
+          onRemoveHabit = onRemoveHabit,
+          onPlayBambooTap = onPlayBambooTap
         )
       }
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TheOneThingTab(
   tracker: FocusTrackerState,
@@ -212,7 +220,6 @@ private fun TheOneThingTab(
       .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
-    // La Pregunta de Enfoque de Gary Keller
     FocusCard {
       Text(
         text = "LA PREGUNTA DE ENFOQUE · GARY KELLER",
@@ -226,7 +233,6 @@ private fun TheOneThingTab(
       )
     }
 
-    // 1. El Dominó de HOY (1 acción diaria que te acerca a Lo Único)
     FocusCard {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -274,49 +280,45 @@ private fun TheOneThingTab(
         modifier = Modifier.fillMaxWidth()
       )
 
-      // Selector rápido de 1 toque para elegir tu dominó principal de hoy
-      val quickDailyPicks = listOf(
-        "Autobús" to "Estudiar el carnet del autobús sin distracciones hoy.",
-        "Backtesting" to "Avanzar el backtesting de las 2 estrategias que me quedan.",
-        "Hybrid" to "Avanzar y cerrar módulos del curso de Hybrid hoy.",
-        "Gym" to "Cumplir mi sesión de gym al máximo esfuerzo hoy."
-      )
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-      ) {
-        quickDailyPicks.forEach { (shortName, fullAction) ->
-          val active = dailyDraft.equals(fullAction, ignoreCase = true)
-          Surface(
-            onClick = {
-              onPlayBambooTap()
-              dailyDraft = fullAction
-              onChangeDailyOneThing(fullAction)
-            },
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(9.dp),
-            color = if (active) {
-              MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-            } else {
-              MaterialTheme.colorScheme.background.copy(alpha = 0.65f)
-            },
-            border = BorderStroke(
-              1.dp,
-              if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-            )
-          ) {
-            Text(
-              text = shortName,
-              style = MaterialTheme.typography.labelMedium,
-              color = if (active) {
-                MaterialTheme.colorScheme.primary
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+      // Selector rápido DINÁMICO generado automáticamente desde las metas semanales del usuario
+      val dynamicPicks = tracker.weeklyMilestones.filter { it.title.isNotBlank() }.take(4)
+      if (dynamicPicks.isNotEmpty()) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          dynamicPicks.forEach { milestone ->
+            val shortName = FocusTrackerLogic.shortChipLabel(milestone.title)
+            val active = dailyDraft.equals(milestone.title, ignoreCase = true)
+            Surface(
+              onClick = {
+                onPlayBambooTap()
+                dailyDraft = milestone.title
+                onChangeDailyOneThing(milestone.title)
               },
-              textAlign = TextAlign.Center,
-              maxLines = 1,
-              modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp)
-            )
+              shape = RoundedCornerShape(9.dp),
+              color = if (active) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+              } else {
+                MaterialTheme.colorScheme.background.copy(alpha = 0.65f)
+              },
+              border = BorderStroke(
+                1.dp,
+                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+              )
+            ) {
+              Text(
+                text = shortName,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (active) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(vertical = 7.dp, horizontal = 10.dp)
+              )
+            }
           }
         }
       }
@@ -366,7 +368,6 @@ private fun TheOneThingTab(
       }
     }
 
-    // 2. Sentido de ESTA SEMANA (al menos 3 logros que demuestran avance real)
     FocusCard {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -441,7 +442,6 @@ private fun TheOneThingTab(
       }
     }
 
-    // 3. Mi Gran Lo Único (Tu Norte)
     FocusCard {
       Text(
         text = "Mi Gran «Lo Único» (Tu Norte)",
@@ -477,7 +477,6 @@ private fun TheOneThingTab(
       )
     }
 
-    // 4. Impulso del ganador
     FocusCard {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -521,80 +520,87 @@ private fun WeeklyMilestoneRow(
 ) {
   var titleDraft by remember(milestone.id) { mutableStateOf(milestone.title) }
 
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp)
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
+    Surface(
+      onClick = onToggle,
+      shape = RoundedCornerShape(8.dp),
+      color = if (milestone.completed) {
+        MaterialTheme.colorScheme.primary
+      } else {
+        MaterialTheme.colorScheme.background.copy(alpha = 0.7f)
+      },
+      border = if (milestone.completed) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      modifier = Modifier.size(30.dp)
     ) {
-      // Ficha dominó clicable
-      Surface(
-        onClick = onToggle,
-        shape = RoundedCornerShape(8.dp),
-        color = if (milestone.completed) {
-          MaterialTheme.colorScheme.primary
-        } else {
-          MaterialTheme.colorScheme.background.copy(alpha = 0.7f)
-        },
-        border = if (milestone.completed) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.size(30.dp)
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Text(
-            text = if (milestone.completed) "✓" else "$index",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (milestone.completed) {
-              MaterialTheme.colorScheme.onPrimary
-            } else {
-              MaterialTheme.colorScheme.onSurfaceVariant
-            }
-          )
-        }
-      }
-
-      OutlinedTextField(
-        value = titleDraft,
-        onValueChange = { updated ->
-          titleDraft = updated.take(110)
-          onUpdateTitle(titleDraft)
-        },
-        textStyle = MaterialTheme.typography.bodyMedium.copy(
-          textDecoration = if (milestone.completed) TextDecoration.LineThrough else TextDecoration.None
-        ),
-        singleLine = false,
-        maxLines = 2,
-        shape = RoundedCornerShape(10.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-          focusedBorderColor = MaterialTheme.colorScheme.primary,
-          unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
-        ),
-        modifier = Modifier.weight(1f)
-      )
-
-      if (canRemove) {
+      Box(contentAlignment = Alignment.Center) {
         Text(
-          text = "×",
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier
-            .clip(CircleShape)
-            .clickable { onRemove() }
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+          text = if (milestone.completed) "✓" else "$index",
+          style = MaterialTheme.typography.labelMedium,
+          color = if (milestone.completed) {
+            MaterialTheme.colorScheme.onPrimary
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          }
         )
       }
+    }
+
+    OutlinedTextField(
+      value = titleDraft,
+      onValueChange = { updated ->
+        titleDraft = updated.take(110)
+        onUpdateTitle(titleDraft)
+      },
+      textStyle = MaterialTheme.typography.bodyMedium.copy(
+        textDecoration = if (milestone.completed) TextDecoration.LineThrough else TextDecoration.None
+      ),
+      singleLine = false,
+      maxLines = 2,
+      shape = RoundedCornerShape(10.dp),
+      colors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+      ),
+      modifier = Modifier.weight(1f)
+    )
+
+    if (canRemove) {
+      Text(
+        text = "×",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+          .clip(CircleShape)
+          .clickable { onRemove() }
+          .padding(horizontal = 6.dp, vertical = 2.dp)
+      )
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HabitsTrackerTab(
   tracker: FocusTrackerState,
-  onToggleHabit: (HabitId) -> Unit,
-  onIncrementWater: () -> Unit,
-  onDecrementWater: () -> Unit,
-  onSetWaterGoal: (Int) -> Unit
+  onTapHabit: (UserHabit) -> Unit,
+  onDecrementHabit: (UserHabit) -> Unit,
+  onAddCustomHabit: (name: String, type: HabitType, dailyGoal: Int, unit: String, weeklyTarget: Int) -> Unit,
+  onToggleHabitTemplate: (HabitTemplate) -> Unit,
+  onUpdateHabitGoal: (UserHabit, Int) -> Unit,
+  onRemoveHabit: (String) -> Unit,
+  onPlayBambooTap: () -> Unit
 ) {
   val today = remember(tracker.dateIso) { LocalDate.now() }
+  var showAddCreator by remember { mutableStateOf(false) }
+  var newName by remember { mutableStateOf("") }
+  var newType by remember { mutableStateOf(HabitType.CHECK) }
+  var newGoalText by remember { mutableStateOf("8") }
+  var newUnitText by remember { mutableStateOf("vasos") }
+  var newWeeklyTarget by remember { mutableIntStateOf(0) }
 
   Column(
     modifier = Modifier
@@ -602,7 +608,6 @@ private fun HabitsTrackerTab(
       .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
-    // Resumen diario limpio
     FocusCard {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -620,8 +625,9 @@ private fun HabitsTrackerTab(
           color = MaterialTheme.colorScheme.primary
         )
       }
+      val total = tracker.totalHabits.coerceAtLeast(1)
       LinearProgressIndicator(
-        progress = { tracker.completedHabitsToday.toFloat() / tracker.totalHabits.toFloat() },
+        progress = { tracker.completedHabitsToday.toFloat() / total.toFloat() },
         modifier = Modifier
           .fillMaxWidth()
           .height(6.dp)
@@ -630,7 +636,7 @@ private fun HabitsTrackerTab(
         trackColor = MaterialTheme.colorScheme.outline
       )
       Text(
-        text = if (tracker.completedHabitsToday == tracker.totalHabits) {
+        text = if (tracker.completedHabitsToday == tracker.totalHabits && tracker.totalHabits > 0) {
           "Día ganado al cien por ciento. Sigue así."
         } else {
           "Un toque en cada hábito para registrar tu avance diario."
@@ -640,77 +646,247 @@ private fun HabitsTrackerTab(
       )
     }
 
-    val gymWeekCount = remember(tracker.gymHistoryDates, today) {
-      FocusTrackerLogic.currentWeekCount(tracker.gymHistoryDates, today)
+    tracker.habits.forEach { habit ->
+      DynamicHabitCard(
+        habit = habit,
+        today = today,
+        canRemove = tracker.habits.size > 1,
+        onTap = { onTapHabit(habit) },
+        onDecrement = { onDecrementHabit(habit) },
+        onUpdateGoal = { newGoal -> onUpdateHabitGoal(habit, newGoal) },
+        onRemove = {
+          onPlayBambooTap()
+          onRemoveHabit(habit.id)
+        }
+      )
     }
 
-    HabitCheckCard(
-      habit = HabitId.GYM,
-      isDoneToday = tracker.gymDoneToday,
-      historyDates = tracker.gymHistoryDates,
-      today = today,
-      weeklyGoalText = if (gymWeekCount >= 4) {
-        "✓ Meta semanal cumplida ($gymWeekCount/4 sesiones)"
-      } else {
-        "Esta semana: $gymWeekCount / 4 sesiones mínimas"
-      },
-      onToggle = { onToggleHabit(HabitId.GYM) }
-    )
+    // Personalizar o añadir hábitos (100 % flexible para cualquier usuario)
+    FocusCard {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "Personalizar tus hábitos (${tracker.habits.size}/6)",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onBackground
+        )
+        if (tracker.habits.size < 6) {
+          TextButton(onClick = {
+            onPlayBambooTap()
+            showAddCreator = !showAddCreator
+          }) {
+            Text(
+              text = if (showAddCreator) "Cerrar" else "+ Crear propio",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.primary
+            )
+          }
+        }
+      }
 
-    HabitCheckCard(
-      habit = HabitId.EAT_WELL,
-      isDoneToday = tracker.eatWellDoneToday,
-      historyDates = tracker.eatWellHistoryDates,
-      today = today,
-      onToggle = { onToggleHabit(HabitId.EAT_WELL) }
-    )
+      if (showAddCreator && tracker.habits.size < 6) {
+        OutlinedTextField(
+          value = newName,
+          onValueChange = {
+            if (it != newName) onPlayBambooTap()
+            newName = it.take(40)
+          },
+          placeholder = {
+            Text("Ej. Leer 20 min, Sin azúcar, Correr…", style = MaterialTheme.typography.bodyMedium)
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(12.dp),
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+          ),
+          modifier = Modifier.fillMaxWidth()
+        )
 
-    HabitCheckCard(
-      habit = HabitId.COURSES,
-      isDoneToday = tracker.coursesDoneToday,
-      historyDates = tracker.coursesHistoryDates,
-      today = today,
-      onToggle = { onToggleHabit(HabitId.COURSES) }
-    )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          listOf(HabitType.CHECK to "Check diario", HabitType.COUNTER to "Contador (ej. vasos)").forEach { (type, label) ->
+            val selected = newType == type
+            Surface(
+              onClick = {
+                onPlayBambooTap()
+                newType = type
+              },
+              modifier = Modifier.weight(1f),
+              shape = RoundedCornerShape(10.dp),
+              color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
+              border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+              Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(vertical = 8.dp)
+              )
+            }
+          }
+        }
 
-    // Tarjeta especial de Beber Agua con contador de vasos
-    WaterHabitCard(
-      glassesToday = tracker.waterGlassesToday,
-      goalGlasses = tracker.waterGoalGlasses,
-      historyDates = tracker.waterHistoryDates,
-      today = today,
-      onIncrement = onIncrementWater,
-      onDecrement = onDecrementWater,
-      onSetGoal = onSetWaterGoal
-    )
+        if (newType == HabitType.COUNTER) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            OutlinedTextField(
+              value = newGoalText,
+              onValueChange = { newGoalText = it.filter(Char::isDigit).take(3) },
+              label = { Text("Meta", style = MaterialTheme.typography.labelMedium) },
+              singleLine = true,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+              value = newUnitText,
+              onValueChange = { newUnitText = it.take(12) },
+              label = { Text("Unidad", style = MaterialTheme.typography.labelMedium) },
+              singleLine = true,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.weight(1.4f)
+            )
+          }
+        } else {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "Meta sem.:",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            listOf(0 to "Diario", 3 to "3/sem", 4 to "4/sem", 5 to "5/sem").forEach { (target, label) ->
+              val selected = newWeeklyTarget == target
+              Surface(
+                onClick = {
+                  onPlayBambooTap()
+                  newWeeklyTarget = target
+                },
+                shape = RoundedCornerShape(8.dp),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
+                border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+              ) {
+                Text(
+                  text = label,
+                  style = MaterialTheme.typography.labelMedium,
+                  color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                )
+              }
+            }
+          }
+        }
+
+        Button(
+          onClick = {
+            if (newName.isNotBlank()) {
+              onAddCustomHabit(
+                newName,
+                newType,
+                newGoalText.toIntOrNull()?.coerceIn(1, 200) ?: 1,
+                newUnitText,
+                if (newType == HabitType.CHECK) newWeeklyTarget else 0
+              )
+              newName = ""
+              showAddCreator = false
+            }
+          },
+          enabled = newName.isNotBlank(),
+          shape = RoundedCornerShape(12.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text("Añadir hábito", style = MaterialTheme.typography.labelLarge)
+        }
+
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+      }
+
+      Text(
+        text = "Plantillas rápidas (toca para añadir o quitar):",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        FocusTrackerLogic.HABIT_TEMPLATES.forEach { template ->
+          val active = tracker.habits.any {
+            it.id == template.key || it.name.equals(template.name, ignoreCase = true)
+          }
+          Surface(
+            onClick = {
+              onPlayBambooTap()
+              onToggleHabitTemplate(template)
+            },
+            shape = RoundedCornerShape(10.dp),
+            color = if (active) {
+              MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+            } else {
+              MaterialTheme.colorScheme.background.copy(alpha = 0.7f)
+            },
+            border = BorderStroke(
+              1.dp,
+              if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            )
+          ) {
+            Text(
+              text = "${if (active) "✓ " else "+ "}${template.shortLabel}",
+              style = MaterialTheme.typography.labelMedium,
+              color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+          }
+        }
+      }
+    }
 
     Spacer(modifier = Modifier.height(12.dp))
   }
 }
 
 @Composable
-private fun HabitCheckCard(
-  habit: HabitId,
-  isDoneToday: Boolean,
-  historyDates: Set<String>,
+private fun DynamicHabitCard(
+  habit: UserHabit,
   today: LocalDate,
-  weeklyGoalText: String? = null,
-  onToggle: () -> Unit
+  canRemove: Boolean,
+  onTap: () -> Unit,
+  onDecrement: () -> Unit,
+  onUpdateGoal: (Int) -> Unit,
+  onRemove: () -> Unit
 ) {
-  val streak = remember(historyDates, today) {
-    FocusTrackerLogic.calculateStreak(historyDates, today)
+  val streak = remember(habit.historyDates, today) {
+    FocusTrackerLogic.calculateStreak(habit.historyDates, today)
   }
-  val weekDots = remember(historyDates, today) {
-    FocusTrackerLogic.currentWeekDots(historyDates, today)
+  val weekDots = remember(habit.historyDates, today) {
+    FocusTrackerLogic.currentWeekDots(habit.historyDates, today)
   }
+  val weekCount = remember(weekDots) { weekDots.count { it } }
 
   Surface(
-    onClick = onToggle,
+    onClick = if (habit.type == HabitType.CHECK) onTap else ({}),
     shape = RoundedCornerShape(18.dp),
     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
     border = BorderStroke(
       width = 1.dp,
-      color = if (isDoneToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline
+      color = if (habit.isDoneToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline
     ),
     modifier = Modifier.fillMaxWidth()
   ) {
@@ -723,151 +899,150 @@ private fun HabitCheckCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
           Text(
-            text = habit.fullLabel,
+            text = habit.name,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground
           )
-          Text(
-            text = habit.subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-          if (weeklyGoalText != null) {
-            Spacer(modifier = Modifier.height(4.dp))
+          if (habit.type == HabitType.COUNTER) {
+            val unit = habit.unitLabel.ifBlank { "unid." }
             Text(
-              text = weeklyGoalText,
+              text = "${habit.todayCount} de ${habit.dailyGoal} $unit hoy",
+              style = MaterialTheme.typography.bodyMedium,
+              color = if (habit.isDoneToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          } else if (habit.weeklyTarget > 0) {
+            Text(
+              text = if (weekCount >= habit.weeklyTarget) {
+                "✓ Meta semanal cumplida ($weekCount/${habit.weeklyTarget})"
+              } else {
+                "Esta semana: $weekCount / ${habit.weeklyTarget} mínimas"
+              },
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.primary
             )
           }
         }
 
-        Surface(
-          shape = CircleShape,
-          color = if (isDoneToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
-          border = if (isDoneToday) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-          modifier = Modifier.size(34.dp)
+        if (habit.type == HabitType.CHECK) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            if (canRemove) {
+              Text(
+                text = "×",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .clickable { onRemove() }
+                  .padding(horizontal = 6.dp, vertical = 2.dp)
+              )
+            }
+            Surface(
+              shape = CircleShape,
+              color = if (habit.isDoneToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
+              border = if (habit.isDoneToday) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.size(34.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Text(
+                  text = if (habit.isDoneToday) "✓" else "",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onPrimary
+                )
+              }
+            }
+          }
+        } else {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            OutlinedButton(
+              onClick = onDecrement,
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+              Text("−", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(
+              onClick = onTap,
+              shape = RoundedCornerShape(10.dp),
+              colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+              )
+            ) {
+              Text("+1", style = MaterialTheme.typography.labelLarge)
+            }
+          }
+        }
+      }
+
+      if (habit.type == HabitType.COUNTER) {
+        LinearProgressIndicator(
+          progress = { habit.progressFraction },
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(999.dp)),
+          color = MaterialTheme.colorScheme.primary,
+          trackColor = MaterialTheme.colorScheme.outline
+        )
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Box(contentAlignment = Alignment.Center) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
             Text(
-              text = if (isDoneToday) "✓" else "",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onPrimary
+              text = "Meta:",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val presets = if (habit.dailyGoal > 12) listOf(10, 15, 20, 30) else listOf(6, 8, 10, 12)
+            presets.forEach { target ->
+              val selected = habit.dailyGoal == target
+              Surface(
+                onClick = { onUpdateGoal(target) },
+                shape = RoundedCornerShape(8.dp),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
+                border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+              ) {
+                Text(
+                  text = "$target",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+              }
+            }
+          }
+
+          if (canRemove) {
+            Text(
+              text = "Quitar",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { onRemove() }
+                .padding(horizontal = 6.dp, vertical = 2.dp)
             )
           }
         }
       }
 
       HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-
       WeekConsistencyRow(streak = streak, dots = weekDots)
     }
-  }
-}
-
-@Composable
-private fun WaterHabitCard(
-  glassesToday: Int,
-  goalGlasses: Int,
-  historyDates: Set<String>,
-  today: LocalDate,
-  onIncrement: () -> Unit,
-  onDecrement: () -> Unit,
-  onSetGoal: (Int) -> Unit
-) {
-  val isDone = glassesToday >= goalGlasses
-  val streak = remember(historyDates, today) {
-    FocusTrackerLogic.calculateStreak(historyDates, today)
-  }
-  val weekDots = remember(historyDates, today) {
-    FocusTrackerLogic.currentWeekDots(historyDates, today)
-  }
-
-  FocusCard(highlighted = isDone) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = HabitId.WATER.fullLabel,
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onBackground
-        )
-        Text(
-          text = "$glassesToday de $goalGlasses vasos hoy",
-          style = MaterialTheme.typography.bodyMedium,
-          color = if (isDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-      }
-
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        OutlinedButton(
-          onClick = onDecrement,
-          shape = RoundedCornerShape(10.dp),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-          Text("−", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Button(
-          onClick = onIncrement,
-          shape = RoundedCornerShape(10.dp),
-          colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-          )
-        ) {
-          Text("+1 vaso", style = MaterialTheme.typography.labelLarge)
-        }
-      }
-    }
-
-    LinearProgressIndicator(
-      progress = { (glassesToday.toFloat() / goalGlasses.toFloat()).coerceIn(0f, 1f) },
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(6.dp)
-        .clip(RoundedCornerShape(999.dp)),
-      color = MaterialTheme.colorScheme.primary,
-      trackColor = MaterialTheme.colorScheme.outline
-    )
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Text(
-        text = "Meta:",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-      listOf(6, 8, 10, 12).forEach { target ->
-        val selected = goalGlasses == target
-        Surface(
-          onClick = { onSetGoal(target) },
-          shape = RoundedCornerShape(8.dp),
-          color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
-          border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-          Text(
-            text = "$target",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-          )
-        }
-      }
-    }
-
-    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-    WeekConsistencyRow(streak = streak, dots = weekDots)
   }
 }
 

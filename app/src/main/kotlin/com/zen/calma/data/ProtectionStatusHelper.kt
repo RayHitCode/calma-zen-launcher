@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import com.zen.calma.domain.ProtectionStatus
 import com.zen.calma.service.ZenAppBlockerService
+import com.zen.calma.service.ZenNotificationBlockerService
 
 object ProtectionStatusHelper {
 
@@ -17,6 +18,8 @@ object ProtectionStatusHelper {
     return ProtectionStatus(
       isDefaultLauncher = isDefaultLauncher(context),
       isAccessibilityEnabled = isAccessibilityServiceEnabled(context),
+      isNotificationListenerEnabled = isNotificationListenerEnabled(context),
+      hasDndAccess = ZenDndHelper.hasDndAccess(context),
       isCallScreeningActive = isCallScreeningRoleHeld(context),
       hasContactsPermission = ContactsLookupHelper.hasReadContactsPermission(context)
     )
@@ -50,6 +53,18 @@ object ProtectionStatusHelper {
     }
   }
 
+  fun isNotificationListenerEnabled(context: Context): Boolean {
+    val expected = ComponentName(context, ZenNotificationBlockerService::class.java)
+    val enabled = Settings.Secure.getString(
+      context.contentResolver,
+      "enabled_notification_listeners"
+    ) ?: return false
+
+    return enabled.split(':').any { raw ->
+      ComponentName.unflattenFromString(raw) == expected
+    }
+  }
+
   fun isCallScreeningRoleHeld(context: Context): Boolean {
     val roleManager = context.getSystemService(RoleManager::class.java) ?: return false
     return runCatching {
@@ -67,6 +82,10 @@ object ProtectionStatusHelper {
     return Intent(Settings.ACTION_HOME_SETTINGS)
   }
 
+  fun createHomeSettingsDirectIntent(): Intent {
+    return Intent(Settings.ACTION_HOME_SETTINGS)
+  }
+
   fun createCallScreeningRoleIntent(context: Context): Intent? {
     val roleManager = context.getSystemService(RoleManager::class.java) ?: return null
     if (!roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) return null
@@ -75,6 +94,10 @@ object ProtectionStatusHelper {
 
   fun createAccessibilitySettingsIntent(): Intent {
     return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+  }
+
+  fun createNotificationListenerSettingsIntent(): Intent {
+    return Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
   }
 
   fun createAppDetailsSettingsIntent(context: Context): Intent {

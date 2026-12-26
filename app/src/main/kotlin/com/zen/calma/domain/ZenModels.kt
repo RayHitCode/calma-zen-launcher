@@ -28,6 +28,8 @@ data class InstalledApp(
 data class ZenSettings(
   val allowedPackages: Set<String> = emptySet(),
   val appBlockerEnabled: Boolean = true,
+  val notificationBlockerEnabled: Boolean = true,
+  val zenDndEnabled: Boolean = false,
   val callFilterEnabled: Boolean = true,
   val hideBlockedFromCallLog: Boolean = false,
   val holdToOpenSettings: Boolean = true,
@@ -39,19 +41,31 @@ data class ZenSettings(
   val ambientSound: ZenAmbientSound = ZenAmbientSound.OFF,
   val ambientVolume: Float = 0.30f,
   val blockedAppsToday: Int = 0,
+  val blockedNotificationsToday: Int = 0,
   val blockedCallsToday: Int = 0,
-  val hasCompletedInitialSeed: Boolean = false
+  val hasCompletedInitialSeed: Boolean = false,
+  val hasCompletedOnboarding: Boolean = false
 )
 
 data class ProtectionStatus(
   val isDefaultLauncher: Boolean = false,
   val isAccessibilityEnabled: Boolean = false,
+  val isNotificationListenerEnabled: Boolean = false,
+  val hasDndAccess: Boolean = false,
   val isCallScreeningActive: Boolean = false,
   val hasContactsPermission: Boolean = false
 ) {
   val isCallProtectionReady: Boolean
     get() = isCallScreeningActive && hasContactsPermission
 
+  val completedStepsCount: Int
+    get() = listOf(
+      isDefaultLauncher,
+      isAccessibilityEnabled,
+      isNotificationListenerEnabled,
+      isCallProtectionReady
+    ).count { it }
+
   val allProtectionsReady: Boolean
-    get() = isDefaultLauncher && isAccessibilityEnabled && isCallProtectionReady
+    get() = completedStepsCount == 4
 }

@@ -29,17 +29,20 @@ import com.zen.calma.audio.ZenSoundEngine
 import com.zen.calma.data.AppUpdateManager
 import com.zen.calma.data.ContactsLookupHelper
 import com.zen.calma.data.ProtectionStatusHelper
-import com.zen.calma.domain.HabitId
-import java.io.File
+import com.zen.calma.data.ZenDndHelper
+import com.zen.calma.domain.HabitType
 import com.zen.calma.shield.ZenShieldActivity
 import com.zen.calma.ui.CalmaViewModel
 import com.zen.calma.ui.focus.ZenFocusHubScreen
 import com.zen.calma.ui.focus.ZenFocusTimerScreen
 import com.zen.calma.ui.home.ZenHomeScreen
+import com.zen.calma.ui.onboarding.ZenOnboardingScreen
 import com.zen.calma.ui.settings.ZenSettingsScreen
 import com.zen.calma.ui.theme.CalmaTheme
+import java.io.File
 
 private enum class CalmaDestination {
+  ONBOARDING,
   HOME,
   FOCUS_HUB,
   FOCUS_TIMER,
@@ -56,6 +59,7 @@ class MainActivity : ComponentActivity() {
   private var pendingInstallApk: File? = null
 
   private var destination by mutableStateOf(CalmaDestination.HOME)
+  private var initializedStartDestination by mutableStateOf(false)
   private var settingsInitialTab by mutableIntStateOf(0)
   private var focusInitialTab by mutableIntStateOf(0)
   private var isActivityResumed by mutableStateOf(false)
@@ -91,6 +95,16 @@ class MainActivity : ComponentActivity() {
       val uiState by viewModel.uiState.collectAsState()
       val settings = uiState.settings
 
+      // Mostrar el asistente inicial de 30 s solo a usuarios completamente nuevos
+      LaunchedEffect(settings.hasCompletedOnboarding, initializedStartDestination) {
+        if (!initializedStartDestination) {
+          initializedStartDestination = true
+          if (!settings.hasCompletedOnboarding) {
+            destination = CalmaDestination.ONBOARDING
+          }
+        }
+      }
+
       LaunchedEffect(settings.ambientSound, settings.ambientVolume, isActivityResumed) {
         ambientPlayer.updateState(
           sound = settings.ambientSound,
@@ -99,7 +113,6 @@ class MainActivity : ComponentActivity() {
         )
       }
 
-      // Cuenco tibetano suave al completar un Bloque de Enfoque
       LaunchedEffect(uiState.timer.completionEventsCount) {
         if (uiState.timer.completionEventsCount > 0) {
           soundEngine.playZenChime(settings.calmTouchSoundsEnabled)
@@ -108,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
       CalmaTheme(themeMode = settings.themeMode) {
         BackHandler {
-          if (destination != CalmaDestination.HOME) {
+          if (destination != CalmaDestination.HOME && destination != CalmaDestination.ONBOARDING) {
             soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
             destination = CalmaDestination.HOME
           }
@@ -123,6 +136,25 @@ class MainActivity : ComponentActivity() {
             label = "calma_screen_transition"
           ) { screen ->
             when (screen) {
+              CalmaDestination.ONBOARDING -> ZenOnboardingScreen(
+                uiState = uiState,
+                onToggleAllowedApp = { pkg -> viewModel.toggleAllowedApp(pkg) },
+                onToggleHabitTemplate = { template -> viewModel.toggleHabitTemplate(template) },
+                onUpdateWeeklyMilestone = { id, title -> viewModel.updateWeeklyMilestoneTitle(id, title) },
+                onRequestDefaultLauncher = { requestDefaultLauncher() },
+                onOpenHomeSettingsDirect = { openHomeSettingsDirect() },
+                onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                onOpenNotificationListenerSettings = { openNotificationListenerSettings() },
+                onRequestCallProtection = { requestCallProtection() },
+                onOpenAppDetailsSettings = { openAppDetailsSettings() },
+                onFinishOnboarding = {
+                  soundEngine.playHarmonyBloom(settings.calmTouchSoundsEnabled)
+                  viewModel.setOnboardingCompleted(true)
+                  destination = CalmaDestination.HOME
+                },
+                onPlayBambooTap = { soundEngine.playBambooTap(settings.calmTouchSoundsEnabled) }
+              )
+
               CalmaDestination.HOME -> ZenHomeScreen(
                 uiState = uiState,
                 onLaunchApp = { pkg ->
@@ -134,6 +166,10 @@ class MainActivity : ComponentActivity() {
                   settingsInitialTab = tab
                   destination = CalmaDestination.SETTINGS
                 },
+                onRequestDefaultLauncher = {
+                  soundEngine.playWaterDrop(settings.calmTouchSoundsEnabled)
+                  requestDefaultLauncher()
+                },
                 onOpenFocusHub = { tab ->
                   soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
                   focusInitialTab = tab
@@ -143,23 +179,23 @@ class MainActivity : ComponentActivity() {
                   soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
                   destination = CalmaDestination.FOCUS_TIMER
                 },
-                onToggleHabitQuick = { habit ->
-                  val completed = viewModel.toggleHabit(habit)
-                  if (habit == HabitId.WATER) {
-                    if (completed) {
+                onTapHabitQuick = { habit ->
+                  val reachedGoal = viewModel.tapHabit(habit.id)
+                  if (habit.type == HabitType.COUNTER) {
+                    if (reachedGoal) {
                       soundEngine.playHarmonyBloom(settings.calmTouchSoundsEnabled)
                     } else {
                       soundEngine.playWaterDrop(settings.calmTouchSoundsEnabled)
                     }
-                  } else if (completed) {
+                  } else if (reachedGoal) {
                     soundEngine.playHarmonyBloom(settings.calmTouchSoundsEnabled)
                   } else {
                     soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
                   }
                 },
-                onDecrementWaterQuick = {
+                onDecrementHabitQuick = { habit ->
                   soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
-                  viewModel.decrementWater()
+                  viewModel.decrementHabit(habit.id)
                 },
                 onToggleDailyOneThing = {
                   val done = viewModel.toggleDailyOneThingDone()
@@ -192,30 +228,47 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState,
                 initialTab = focusInitialTab,
                 onBack = { destination = CalmaDestination.HOME },
-                onToggleHabit = { habit ->
-                  val done = viewModel.toggleHabit(habit)
-                  if (done) {
+                onTapHabit = { habit ->
+                  val reachedGoal = viewModel.tapHabit(habit.id)
+                  if (habit.type == HabitType.COUNTER) {
+                    if (reachedGoal) {
+                      soundEngine.playHarmonyBloom(settings.calmTouchSoundsEnabled)
+                    } else {
+                      soundEngine.playWaterDrop(settings.calmTouchSoundsEnabled)
+                    }
+                  } else if (reachedGoal) {
                     soundEngine.playHarmonyBloom(settings.calmTouchSoundsEnabled)
                   } else {
                     soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
                   }
                 },
-                onIncrementWater = {
-                  val count = viewModel.incrementWater()
-                  if (count == uiState.tracker.waterGoalGlasses) {
-                    soundEngine.playHarmonyBloom(settings.calmTouchSoundsEnabled)
-                  } else {
-                    soundEngine.playWaterDrop(settings.calmTouchSoundsEnabled)
-                  }
-                },
-                onDecrementWater = {
+                onDecrementHabit = { habit ->
                   soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
-                  viewModel.decrementWater()
+                  viewModel.decrementHabit(habit.id)
                 },
-                onSetWaterGoal = { goal ->
+                onAddCustomHabit = { name, type, dailyGoal, unit, weeklyTarget ->
+                  soundEngine.playHarmonyBloom(settings.calmTouchSoundsEnabled)
+                  viewModel.addHabit(
+                    name = name,
+                    type = type,
+                    dailyGoal = dailyGoal,
+                    unitLabel = unit,
+                    weeklyTarget = weeklyTarget
+                  )
+                },
+                onToggleHabitTemplate = { template -> viewModel.toggleHabitTemplate(template) },
+                onUpdateHabitGoal = { habit, newGoal ->
                   soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
-                  viewModel.setWaterGoal(goal)
+                  viewModel.updateHabit(
+                    habitId = habit.id,
+                    name = habit.name,
+                    shortLabel = habit.shortLabel,
+                    dailyGoal = newGoal,
+                    unitLabel = habit.unitLabel,
+                    weeklyTarget = habit.weeklyTarget
+                  )
                 },
+                onRemoveHabit = { id -> viewModel.removeHabit(id) },
                 onChangeBigOneThing = { text -> viewModel.setBigOneThing(text) },
                 onChangeDailyOneThing = { text -> viewModel.setDailyOneThing(text) },
                 onToggleDailyOneThingDone = {
@@ -295,6 +348,8 @@ class MainActivity : ComponentActivity() {
                 onBack = { destination = CalmaDestination.HOME },
                 onToggleAllowedApp = { pkg -> viewModel.toggleAllowedApp(pkg) },
                 onToggleAppBlocker = { enabled -> viewModel.setAppBlockerEnabled(enabled) },
+                onToggleNotificationBlocker = { enabled -> viewModel.setNotificationBlockerEnabled(enabled) },
+                onToggleZenDnd = { enabled -> viewModel.setZenDndEnabled(enabled) },
                 onToggleCallFilter = { enabled -> viewModel.setCallFilterEnabled(enabled) },
                 onToggleHideBlockedCallLog = { hide -> viewModel.setHideBlockedFromCallLog(hide) },
                 onToggleHoldToOpenSettings = { enabled -> viewModel.setHoldToOpenSettings(enabled) },
@@ -309,7 +364,10 @@ class MainActivity : ComponentActivity() {
                 onPlayBambooTap = { soundEngine.playBambooTap(settings.calmTouchSoundsEnabled) },
                 onPlayWaterDrop = { soundEngine.playWaterDrop(settings.calmTouchSoundsEnabled) },
                 onRequestDefaultLauncher = { requestDefaultLauncher() },
+                onOpenHomeSettingsDirect = { openHomeSettingsDirect() },
                 onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                onOpenNotificationListenerSettings = { openNotificationListenerSettings() },
+                onOpenDndAccessSettings = { openDndAccessSettings() },
                 onOpenAppDetailsSettings = { openAppDetailsSettings() },
                 onRequestCallProtection = { requestCallProtection() },
                 onCheckForUpdates = {
@@ -321,6 +379,10 @@ class MainActivity : ComponentActivity() {
                   viewModel.downloadUpdate { apkFile ->
                     installDownloadedApk(apkFile)
                   }
+                },
+                onOpenOnboardingWizard = {
+                  soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
+                  destination = CalmaDestination.ONBOARDING
                 },
                 onPreviewZenShield = { openZenShieldPreview() }
               )
@@ -335,7 +397,6 @@ class MainActivity : ComponentActivity() {
     super.onResume()
     isActivityResumed = true
     viewModel.refreshProtectionStatus()
-    // Si el usuario acaba de conceder permiso para instalar apps desconocidas, lanzamos la actualización
     val pending = pendingInstallApk
     if (pending != null && pending.exists() && updateManager.canInstallPackages()) {
       pendingInstallApk = null
@@ -351,7 +412,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+    if (intent.hasCategory(Intent.CATEGORY_HOME) && destination != CalmaDestination.ONBOARDING) {
       destination = CalmaDestination.HOME
     }
   }
@@ -381,13 +442,31 @@ class MainActivity : ComponentActivity() {
     val intent = ProtectionStatusHelper.createHomeRoleIntent(this)
     runCatching { roleRequestLauncher.launch(intent) }
       .onFailure {
-        runCatching { startActivity(intent) }
+        openHomeSettingsDirect()
       }
+  }
+
+  private fun openHomeSettingsDirect() {
+    runCatching {
+      startActivity(ProtectionStatusHelper.createHomeSettingsDirectIntent())
+    }
   }
 
   private fun openAccessibilitySettings() {
     runCatching {
       startActivity(ProtectionStatusHelper.createAccessibilitySettingsIntent())
+    }
+  }
+
+  private fun openNotificationListenerSettings() {
+    runCatching {
+      startActivity(ProtectionStatusHelper.createNotificationListenerSettingsIntent())
+    }
+  }
+
+  private fun openDndAccessSettings() {
+    runCatching {
+      startActivity(ZenDndHelper.createDndAccessSettingsIntent())
     }
   }
 

@@ -41,7 +41,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zen.calma.domain.FocusTrackerLogic
-import com.zen.calma.domain.HabitId
+import com.zen.calma.domain.HabitType
+import com.zen.calma.domain.UserHabit
 import com.zen.calma.domain.WinnerQuotes
 import com.zen.calma.domain.ZenAmbientSound
 import com.zen.calma.ui.CalmaUiState
@@ -60,10 +61,11 @@ fun ZenHomeScreen(
   uiState: CalmaUiState,
   onLaunchApp: (String) -> Unit,
   onOpenSettings: (initialTab: Int) -> Unit,
+  onRequestDefaultLauncher: () -> Unit,
   onOpenFocusHub: (initialTab: Int) -> Unit,
   onOpenFocusTimer: () -> Unit,
-  onToggleHabitQuick: (HabitId) -> Unit,
-  onDecrementWaterQuick: () -> Unit,
+  onTapHabitQuick: (UserHabit) -> Unit,
+  onDecrementHabitQuick: (UserHabit) -> Unit,
   onToggleDailyOneThing: () -> Unit,
   onNextQuote: () -> Unit,
   onWaterTouch: () -> Unit,
@@ -200,7 +202,7 @@ fun ZenHomeScreen(
                 BreathingStatusDot()
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = "Activar escudo →",
+                  text = "Activar escudos (${protection.completedStepsCount}/4) →",
                   style = MaterialTheme.typography.labelMedium,
                   color = MaterialTheme.colorScheme.primary
                 )
@@ -241,6 +243,33 @@ fun ZenHomeScreen(
               }
               .padding(vertical = 2.dp)
           )
+        }
+
+        if (!protection.isDefaultLauncher) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Surface(
+            onClick = onRequestDefaultLauncher,
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+              Text(
+                text = "Fijar Calma como Launcher principal →",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+              )
+              Text(
+                text = "Sustituye tu inicio para no poder salirte con el botón Home.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+              )
+            }
+          }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -369,60 +398,49 @@ fun ZenHomeScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 3. Tracker rápido de tus 4 hábitos (1 toque directo; pulsación larga en Agua resta -1)
-        val gymWeekCount = remember(tracker.gymHistoryDates, currentLocalDate) {
-          FocusTrackerLogic.currentWeekCount(tracker.gymHistoryDates, currentLocalDate)
-        }
+        // 3. Tracker rápido de tus hábitos configurables (1 toque; pulsación larga en contador resta -1)
+        val habitRows = remember(tracker.habits) { tracker.habits.chunked(2) }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            QuickHabitChip(
-              label = "Gym $gymWeekCount/4",
-              done = tracker.gymDoneToday,
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleHabitQuick(HabitId.GYM)
-              },
-              modifier = Modifier.weight(1f)
-            )
-            QuickHabitChip(
-              label = HabitId.EAT_WELL.shortLabel,
-              done = tracker.eatWellDoneToday,
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleHabitQuick(HabitId.EAT_WELL)
-              },
-              modifier = Modifier.weight(1f)
-            )
-          }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            QuickHabitChip(
-              label = HabitId.COURSES.shortLabel,
-              done = tracker.coursesDoneToday,
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleHabitQuick(HabitId.COURSES)
-              },
-              modifier = Modifier.weight(1f)
-            )
-            QuickHabitChip(
-              label = "Agua ${tracker.waterGlassesToday}/${tracker.waterGoalGlasses}",
-              done = tracker.waterDoneToday,
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleHabitQuick(HabitId.WATER)
-              },
-              onLongClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onDecrementWaterQuick()
-              },
-              modifier = Modifier.weight(1f)
-            )
+          habitRows.forEach { rowHabits ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              rowHabits.forEach { habit ->
+                val chipLabel = when {
+                  habit.type == HabitType.COUNTER ->
+                    "${habit.shortLabel} ${habit.todayCount}/${habit.dailyGoal}"
+
+                  habit.weeklyTarget > 0 -> {
+                    val weekCount = FocusTrackerLogic.currentWeekCount(habit.historyDates, currentLocalDate)
+                    "${habit.shortLabel} $weekCount/${habit.weeklyTarget}"
+                  }
+
+                  else -> habit.shortLabel
+                }
+
+                QuickHabitChip(
+                  label = chipLabel,
+                  done = habit.isDoneToday,
+                  onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onTapHabitQuick(habit)
+                  },
+                  onLongClick = if (habit.type == HabitType.COUNTER) {
+                    {
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      onDecrementHabitQuick(habit)
+                    }
+                  } else {
+                    null
+                  },
+                  modifier = Modifier.weight(1f)
+                )
+              }
+              if (rowHabits.size == 1) {
+                Spacer(modifier = Modifier.weight(1f))
+              }
+            }
           }
         }
       }
@@ -471,8 +489,9 @@ fun ZenHomeScreen(
         if (settings.showQuietStats) {
           val statsText = buildString {
             append("${uiState.prohibitedCount} prohibidas")
-            val blockedToday = settings.blockedAppsToday + settings.blockedCallsToday
-            if (blockedToday > 0) append(" · $blockedToday pausas")
+            val blockedToday =
+              settings.blockedAppsToday + settings.blockedNotificationsToday + settings.blockedCallsToday
+            if (blockedToday > 0) append(" · $blockedToday bloqueos")
             if (tracker.focusedMinutesToday > 0) append(" · ${tracker.focusedMinutesToday}m foco")
           }
           Text(
@@ -494,7 +513,7 @@ fun ZenHomeScreen(
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(
-            text = "Mi Enfoque (${tracker.completedHabitsToday}/4)",
+            text = "Mi Enfoque (${tracker.completedHabitsToday}/${tracker.totalHabits})",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier

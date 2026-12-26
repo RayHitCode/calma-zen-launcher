@@ -10,6 +10,9 @@
     <!-- Necesario para comprobar si una llamada entrante pertenece a tus contactos guardados -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
+    <!-- Necesario para silenciar avisos emergentes con No Molestar selectivo (solo contactos y alarmas) -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
     <!-- Necesario únicamente para comprobar y descargar actualizaciones desde tu GitHub Releases -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -30,7 +33,7 @@
         android:theme="@style/Theme.Calma"
         android:windowSoftInputMode="adjustResize">
 
-        <!-- Pantalla principal: Launcher Zen -->
+        <!-- Pantalla principal: Launcher real de Android (HOME y LAUNCHER separados para máxima compatibilidad OEM) -->
         <activity
             android:name=".MainActivity"
             android:clearTaskOnLaunch="true"
@@ -40,9 +43,12 @@
             android:stateNotNeeded="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
@@ -67,6 +73,17 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Bloqueador real de notificaciones de apps prohibidas -->
+        <service
+            android:name=".service.ZenNotificationBlockerService"
+            android:exported="true"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <!-- Filtro nativo de llamadas: solo suenan contactos guardados -->

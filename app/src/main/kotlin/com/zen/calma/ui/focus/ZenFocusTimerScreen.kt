@@ -261,35 +261,35 @@ fun ZenFocusTimerScreen(
             }
           }
         } else {
-          // Selector rápido de objetivo y duración cuando no está corriendo
+          // Selector rápido DINÁMICO desde las metas semanales del usuario cuando no está corriendo
           if (!timer.isRunning) {
-            val quickPicks = listOf(
-              "Autobús" to "Estudiar el carnet del autobús sin distracciones hoy.",
-              "Backtesting" to "Avanzar el backtesting de las 2 estrategias que me quedan.",
-              "Hybrid" to "Avanzar y cerrar módulos del curso de Hybrid hoy.",
-              "Gym" to "Cumplir mi sesión de gym al máximo esfuerzo hoy."
-            )
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-              quickPicks.forEach { (shortName, fullText) ->
-                val active = tracker.dailyOneThing.equals(fullText, ignoreCase = true)
-                Surface(
-                  onClick = { onSelectQuickDomino(fullText) },
-                  modifier = Modifier.weight(1f),
-                  shape = RoundedCornerShape(9.dp),
-                  color = if (active) primary.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                  border = BorderStroke(1.dp, if (active) primary else outline)
-                ) {
-                  Text(
-                    text = shortName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (active) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
-                  )
+            val quickPicks = tracker.weeklyMilestones
+              .filter { it.title.isNotBlank() }
+              .take(4)
+              .map { FocusTrackerLogic.shortChipLabel(it.title) to it.title }
+            if (quickPicks.isNotEmpty()) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                quickPicks.forEach { (shortName, fullText) ->
+                  val active = tracker.dailyOneThing.equals(fullText, ignoreCase = true)
+                  Surface(
+                    onClick = { onSelectQuickDomino(fullText) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (active) primary.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, if (active) primary else outline)
+                  ) {
+                    Text(
+                      text = shortName,
+                      style = MaterialTheme.typography.labelMedium,
+                      color = if (active) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                      textAlign = TextAlign.Center,
+                      maxLines = 1,
+                      modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
+                    )
+                  }
                 }
               }
             }

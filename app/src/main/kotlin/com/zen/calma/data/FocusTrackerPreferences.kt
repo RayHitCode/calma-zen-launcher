@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.zen.calma.domain.FocusTrackerLogic
 import com.zen.calma.domain.FocusTrackerState
-import com.zen.calma.domain.HabitId
+import com.zen.calma.domain.HabitTemplate
+import com.zen.calma.domain.HabitType
+import com.zen.calma.domain.UserHabit
 import com.zen.calma.domain.WeeklyMilestone
 import java.time.LocalDate
 import java.util.UUID
@@ -13,8 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Almacenamiento local inmediato y reactivo para Hábitos diarios, Lo Único (Gary Keller)
- * y rotación de Frases de Ganador.
+ * Almacenamiento local inmediato y reactivo para Hábitos configurables,
+ * Lo Único (Gary Keller) y Frases de Ganador. Migra automáticamente datos de v1.0.0.
  */
 class FocusTrackerPreferences private constructor(context: Context) {
 
@@ -32,54 +34,162 @@ class FocusTrackerPreferences private constructor(context: Context) {
     return latest
   }
 
-  fun toggleHabit(habit: HabitId): Boolean {
+  fun tapHabit(habitId: String): Boolean {
     val today = LocalDate.now()
     val todayIso = today.toString()
     ensureDayAndWeek(today)
 
-    return when (habit) {
-      HabitId.GYM -> {
-        val done = toggleBooleanHabit(KEY_GYM_DONE, KEY_GYM_HISTORY, today, todayIso)
-        syncWeeklyGymMilestone(today)
-        done
+    var reachedGoalNow = false
+    val updated = loadHabits().map { habit ->
+      if (habit.id != habitId) return@map habit
+
+      val nextCount = when (habit.type) {
+        HabitType.CHECK -> if (habit.isDoneToday) 0 else habit.dailyGoal
+        HabitType.COUNTER -> {
+          val cap = (habit.dailyGoal + 4).coerceAtMost(999)
+          (habit.todayCount + 1).coerceAtMost(cap)
+        }
       }
-      HabitId.EAT_WELL -> toggleBooleanHabit(KEY_EAT_DONE, KEY_EAT_HISTORY, today, todayIso)
-      HabitId.COURSES -> toggleBooleanHabit(KEY_COURSES_DONE, KEY_COURSES_HISTORY, today, todayIso)
-      HabitId.WATER -> {
-        incrementWaterGlass()
-        _state.value.waterDoneToday
+      val nowDone = nextCount >= habit.dailyGoal.coerceAtLeast(1)
+      reachedGoalNow = nowDone && (!habit.isDoneToday || habit.type == HabitType.CHECK)
+
+      val newHistory = habit.historyDates.toMutableSet().apply {
+        if (nowDone) add(todayIso) else remove(todayIso)
       }
+      habit.copy(
+        todayCount = nextCount,
+        historyDates = FocusTrackerLogic.pruneOldHistory(newHistory, today)
+      )
+    }
+
+    saveHabits(updated)
+    syncWeeklyTargetMilestoneIfMatching(updated, habitId, today)
+    _state.value = loadState()
+    return reachedGoalNow
+  }
+
+  fun decrementHabit(habitId: String) {
+    val today = LocalDate.now()
+    val todayIso = today.toString()
+    ensureDayAndWeek(today)
+
+    val updated = loadHabits().map { habit ->
+      if (habit.id != habitId) return@map habit
+      val nextCount = (habit.todayCount - 1).coerceAtLeast(0)
+      val nowDone = nextCount >= habit.dailyGoal.coerceAtLeast(1)
+      val newHistory = habit.historyDates.toMutableSet().apply {
+        if (nowDone) add(todayIso) else remove(todayIso)
+      }
+      habit.copy(
+        todayCount = nextCount,
+        historyDates = FocusTrackerLogic.pruneOldHistory(newHistory, today)
+      )
+    }
+
+    saveHabits(updated)
+    syncWeeklyTargetMilestoneIfMatching(updated, habitId, today)
+    _state.value = loadState()
+  }
+
+  fun addHabit(
+    name: String,
+    shortLabel: String = "",
+    type: HabitType = HabitType.CHECK,
+    dailyGoal: Int = 1,
+    unitLabel: String = "",
+    weeklyTarget: Int = 0
+  ) {
+    val cleanName = sanitize(name).take(40)
+    if (cleanName.isBlank()) return
+    val current = loadHabits().toMutableList()
+    if (current.size >= MAX_HABITS) return
+
+    val safeShort = sanitize(shortLabel).ifBlank { FocusTrackerLogic.shortChipLabel(cleanName) }.take(14)
+    val safeGoal = if (type == HabitType.CHECK) 1 else dailyGoal.coerceIn(1, 200)
+    val safeUnit = if (type == HabitType.CHECK) "" else sanitize(unitLabel).take(12)
+    val safeWeekly = weeklyTarget.coerceIn(0, 7)
+
+    current.add(
+      UserHabit(
+        id = "h_${UUID.randomUUID().toString().take(8)}",
+        name = cleanName,
+        shortLabel = safeShort,
+        type = type,
+        dailyGoal = safeGoal,
+        unitLabel = safeUnit,
+        weeklyTarget = safeWeekly
+      )
+    )
+    saveHabits(current)
+    _state.value = loadState()
+  }
+
+  fun toggleHabitTemplate(template: HabitTemplate) {
+    val current = loadHabits().toMutableList()
+    val existingIdx = current.indexOfFirst {
+      it.id == template.key || it.name.equals(template.name, ignoreCase = true)
+    }
+    if (existingIdx >= 0) {
+      if (current.size > 1) {
+        current.removeAt(existingIdx)
+        saveHabits(current)
+        _state.value = loadState()
+      }
+    } else if (current.size < MAX_HABITS) {
+      current.add(
+        UserHabit(
+          id = template.key,
+          name = template.name,
+          shortLabel = template.shortLabel,
+          type = template.type,
+          dailyGoal = template.dailyGoal,
+          unitLabel = template.unitLabel,
+          weeklyTarget = template.weeklyTarget
+        )
+      )
+      saveHabits(current)
+      _state.value = loadState()
     }
   }
 
-  fun incrementWaterGlass(): Int {
+  fun updateHabit(
+    habitId: String,
+    name: String,
+    shortLabel: String,
+    dailyGoal: Int,
+    unitLabel: String,
+    weeklyTarget: Int
+  ) {
     val today = LocalDate.now()
-    ensureDayAndWeek(today)
-    val goal = prefs.getInt(KEY_WATER_GOAL, 8).coerceIn(4, 16)
-    val maxCap = (goal + 4).coerceAtMost(20)
-    val current = prefs.getInt(KEY_WATER_TODAY, 0)
-    val next = (current + 1).coerceAtMost(maxCap)
-    saveWaterCount(next, goal, today)
-    return next
+    val todayIso = today.toString()
+    val cleanName = sanitize(name).take(40)
+    if (cleanName.isBlank()) return
+
+    val updated = loadHabits().map { habit ->
+      if (habit.id != habitId) return@map habit
+      val safeGoal = if (habit.type == HabitType.CHECK) 1 else dailyGoal.coerceIn(1, 200)
+      val nowDone = habit.todayCount >= safeGoal
+      val newHistory = habit.historyDates.toMutableSet().apply {
+        if (nowDone) add(todayIso) else remove(todayIso)
+      }
+      habit.copy(
+        name = cleanName,
+        shortLabel = sanitize(shortLabel).ifBlank { FocusTrackerLogic.shortChipLabel(cleanName) }.take(14),
+        dailyGoal = safeGoal,
+        unitLabel = if (habit.type == HabitType.CHECK) "" else sanitize(unitLabel).take(12),
+        weeklyTarget = weeklyTarget.coerceIn(0, 7),
+        historyDates = FocusTrackerLogic.pruneOldHistory(newHistory, today)
+      )
+    }
+    saveHabits(updated)
+    _state.value = loadState()
   }
 
-  fun decrementWaterGlass(): Int {
-    val today = LocalDate.now()
-    ensureDayAndWeek(today)
-    val goal = prefs.getInt(KEY_WATER_GOAL, 8).coerceIn(4, 16)
-    val current = prefs.getInt(KEY_WATER_TODAY, 0)
-    val next = (current - 1).coerceAtLeast(0)
-    saveWaterCount(next, goal, today)
-    return next
-  }
-
-  fun setWaterGoal(goal: Int) {
-    val today = LocalDate.now()
-    ensureDayAndWeek(today)
-    val clamped = goal.coerceIn(4, 16)
-    prefs.edit().putInt(KEY_WATER_GOAL, clamped).apply()
-    val current = prefs.getInt(KEY_WATER_TODAY, 0)
-    saveWaterCount(current, clamped, today)
+  fun removeHabit(habitId: String) {
+    val current = loadHabits()
+    if (current.size <= 1) return
+    saveHabits(current.filterNot { it.id == habitId })
+    _state.value = loadState()
   }
 
   fun setBigOneThing(text: String) {
@@ -133,7 +243,7 @@ class FocusTrackerPreferences private constructor(context: Context) {
   fun updateWeeklyMilestoneTitle(id: String, title: String) {
     val today = LocalDate.now()
     ensureDayAndWeek(today)
-    val sanitized = title.replace("\n", " ").replace(FIELD_SEP, " ").replace(ITEM_SEP, " ").take(110)
+    val sanitized = sanitize(title).take(110)
     val updated = loadWeeklyMilestones().map { m ->
       if (m.id == id) m.copy(title = sanitized) else m
     }
@@ -146,8 +256,7 @@ class FocusTrackerPreferences private constructor(context: Context) {
     ensureDayAndWeek(today)
     val current = loadWeeklyMilestones().toMutableList()
     if (current.size >= 6) return
-    val sanitized = title.trim().ifEmpty { "Nuevo avance clave de esta semana" }
-      .replace("\n", " ").replace(FIELD_SEP, " ").replace(ITEM_SEP, " ").take(110)
+    val sanitized = sanitize(title.trim().ifEmpty { "Nuevo avance clave de esta semana" }).take(110)
     current.add(
       WeeklyMilestone(
         id = "w_${UUID.randomUUID().toString().take(8)}",
@@ -163,7 +272,6 @@ class FocusTrackerPreferences private constructor(context: Context) {
     val today = LocalDate.now()
     ensureDayAndWeek(today)
     val current = loadWeeklyMilestones()
-    // Mantenemos al menos 3 cosas clave por semana como pidió el usuario
     if (current.size <= 3) return
     saveWeeklyMilestones(current.filterNot { it.id == id })
     _state.value = loadState()
@@ -200,58 +308,30 @@ class FocusTrackerPreferences private constructor(context: Context) {
     _state.value = loadState()
   }
 
-  private fun toggleBooleanHabit(
-    doneKey: String,
-    historyKey: String,
-    today: LocalDate,
-    todayIso: String
-  ): Boolean {
-    val nowDone = !prefs.getBoolean(doneKey, false)
-    val history = prefs.getStringSet(historyKey, emptySet())?.toMutableSet() ?: mutableSetOf()
-    if (nowDone) {
-      history.add(todayIso)
-    } else {
-      history.remove(todayIso)
+  private fun syncWeeklyTargetMilestoneIfMatching(
+    habits: List<UserHabit>,
+    changedHabitId: String,
+    today: LocalDate
+  ) {
+    val habit = habits.firstOrNull { it.id == changedHabitId } ?: return
+    if (habit.weeklyTarget <= 0) return
+    val countThisWeek = FocusTrackerLogic.currentWeekCount(habit.historyDates, today)
+    val milestones = loadWeeklyMilestones()
+    val updated = milestones.map { m ->
+      if (m.id == "w1" && m.title.contains(habit.shortLabel, ignoreCase = true)) {
+        m.copy(completed = countThisWeek >= habit.weeklyTarget)
+      } else {
+        m
+      }
     }
-    val pruned = FocusTrackerLogic.pruneOldHistory(history, today)
-    prefs.edit()
-      .putBoolean(doneKey, nowDone)
-      .putStringSet(historyKey, pruned)
-      .apply()
-    _state.value = loadState()
-    return nowDone
-  }
-
-  private fun syncWeeklyGymMilestone(today: LocalDate) {
-    val history = prefs.getStringSet(KEY_GYM_HISTORY, emptySet())?.toSet() ?: emptySet()
-    val sessionsThisWeek = FocusTrackerLogic.currentWeekCount(history, today)
-    val currentMilestones = loadWeeklyMilestones()
-    val updated = currentMilestones.map { m ->
-      if (m.id == "w1") m.copy(completed = sessionsThisWeek >= 4) else m
-    }
-    if (updated != currentMilestones) {
+    if (updated != milestones) {
       saveWeeklyMilestones(updated)
-      _state.value = loadState()
     }
-  }
-
-  private fun saveWaterCount(count: Int, goal: Int, today: LocalDate) {
-    val todayIso = today.toString()
-    val history = prefs.getStringSet(KEY_WATER_HISTORY, emptySet())?.toMutableSet() ?: mutableSetOf()
-    if (count >= goal) {
-      history.add(todayIso)
-    } else {
-      history.remove(todayIso)
-    }
-    val pruned = FocusTrackerLogic.pruneOldHistory(history, today)
-    prefs.edit()
-      .putInt(KEY_WATER_TODAY, count)
-      .putStringSet(KEY_WATER_HISTORY, pruned)
-      .apply()
-    _state.value = loadState()
   }
 
   private fun ensureDayAndWeek(today: LocalDate) {
+    migrateLegacyHabitsIfNeeded()
+
     val todayIso = today.toString()
     val storedDay = prefs.getString(KEY_TRACKER_DATE, null)
     val currentWeek = FocusTrackerLogic.weekKeyFor(today)
@@ -262,12 +342,12 @@ class FocusTrackerPreferences private constructor(context: Context) {
 
     if (storedDay != todayIso) {
       editor.putString(KEY_TRACKER_DATE, todayIso)
-      editor.putBoolean(KEY_GYM_DONE, false)
-      editor.putBoolean(KEY_EAT_DONE, false)
-      editor.putBoolean(KEY_COURSES_DONE, false)
-      editor.putInt(KEY_WATER_TODAY, 0)
       editor.putBoolean(KEY_DAILY_ONE_THING_DONE, false)
       editor.putInt(KEY_FOCUSED_MINUTES_TODAY, 0)
+      if (storedDay != null) {
+        val resetHabits = loadHabits().map { it.copy(todayCount = 0) }
+        editor.putString(KEY_DYNAMIC_HABITS, serializeHabits(resetHabits))
+      }
       changed = true
     }
 
@@ -275,7 +355,6 @@ class FocusTrackerPreferences private constructor(context: Context) {
       editor.putString(KEY_WEEK_KEY, currentWeek)
       editor.putInt(KEY_DOMINOES_WEEK, 0)
       if (storedWeek != null) {
-        // Nueva semana: conserva los títulos de tus 3+ pilares semanales pero reinicia los checks
         val refreshed = loadWeeklyMilestones().map { it.copy(completed = false) }
         editor.putString(KEY_WEEKLY_MILESTONES, serializeMilestones(refreshed))
       }
@@ -287,6 +366,80 @@ class FocusTrackerPreferences private constructor(context: Context) {
     }
   }
 
+  /**
+   * Migración silenciosa para quienes ya tenían v1.0.0 instalada:
+   * conserva intactos su Gym (4/sem.), Comer bien, Estudio, Agua y metas semanales.
+   */
+  private fun migrateLegacyHabitsIfNeeded() {
+    if (prefs.contains(KEY_DYNAMIC_HABITS)) return
+
+    val hadLegacyData = prefs.contains(KEY_LEGACY_GYM_DONE) ||
+      prefs.contains(KEY_LEGACY_WATER_TODAY) ||
+      prefs.contains(KEY_TRACKER_DATE)
+
+    val initialHabits = if (hadLegacyData) {
+      val waterGoal = prefs.getInt(KEY_LEGACY_WATER_GOAL, 8).coerceIn(4, 16)
+      listOf(
+        UserHabit(
+          id = "gym",
+          name = "Ir al gym",
+          shortLabel = "Gym",
+          type = HabitType.CHECK,
+          dailyGoal = 1,
+          weeklyTarget = 4,
+          todayCount = if (prefs.getBoolean(KEY_LEGACY_GYM_DONE, false)) 1 else 0,
+          historyDates = prefs.getStringSet(KEY_LEGACY_GYM_HISTORY, emptySet())?.toSet() ?: emptySet()
+        ),
+        UserHabit(
+          id = "eat_well",
+          name = "Comer bien",
+          shortLabel = "Comer bien",
+          type = HabitType.CHECK,
+          dailyGoal = 1,
+          todayCount = if (prefs.getBoolean(KEY_LEGACY_EAT_DONE, false)) 1 else 0,
+          historyDates = prefs.getStringSet(KEY_LEGACY_EAT_HISTORY, emptySet())?.toSet() ?: emptySet()
+        ),
+        UserHabit(
+          id = "study",
+          name = "Estudiar / Cursos",
+          shortLabel = "Estudio",
+          type = HabitType.CHECK,
+          dailyGoal = 1,
+          todayCount = if (prefs.getBoolean(KEY_LEGACY_COURSES_DONE, false)) 1 else 0,
+          historyDates = prefs.getStringSet(KEY_LEGACY_COURSES_HISTORY, emptySet())?.toSet() ?: emptySet()
+        ),
+        UserHabit(
+          id = "water",
+          name = "Beber agua",
+          shortLabel = "Agua",
+          type = HabitType.COUNTER,
+          dailyGoal = waterGoal,
+          unitLabel = "vasos",
+          todayCount = prefs.getInt(KEY_LEGACY_WATER_TODAY, 0),
+          historyDates = prefs.getStringSet(KEY_LEGACY_WATER_HISTORY, emptySet())?.toSet() ?: emptySet()
+        )
+      )
+    } else {
+      FocusTrackerLogic.defaultHabits()
+    }
+
+    val editor = prefs.edit().putString(KEY_DYNAMIC_HABITS, serializeHabits(initialHabits))
+
+    // Si actualiza desde la v1.0.0 personalizada del creador sin haber reescrito metas,
+    // conservamos sus 4 metas reales intactas.
+    if (hadLegacyData && !prefs.contains(KEY_WEEKLY_MILESTONES)) {
+      val legacyPersonalMilestones = listOf(
+        WeeklyMilestone("w1", "Ir al gym mínimo 4 veces esta semana"),
+        WeeklyMilestone("w2", "Estudiar el carnet del autobús"),
+        WeeklyMilestone("w3", "Hacer backtesting de las 2 estrategias que me quedan"),
+        WeeklyMilestone("w4", "Terminar el curso de Hybrid")
+      )
+      editor.putString(KEY_WEEKLY_MILESTONES, serializeMilestones(legacyPersonalMilestones))
+    }
+
+    editor.apply()
+  }
+
   private fun loadState(): FocusTrackerState {
     val today = LocalDate.now()
     ensureDayAndWeek(today)
@@ -294,15 +447,7 @@ class FocusTrackerPreferences private constructor(context: Context) {
     return FocusTrackerState(
       dateIso = today.toString(),
       weekKey = FocusTrackerLogic.weekKeyFor(today),
-      gymDoneToday = prefs.getBoolean(KEY_GYM_DONE, false),
-      eatWellDoneToday = prefs.getBoolean(KEY_EAT_DONE, false),
-      coursesDoneToday = prefs.getBoolean(KEY_COURSES_DONE, false),
-      waterGlassesToday = prefs.getInt(KEY_WATER_TODAY, 0),
-      waterGoalGlasses = prefs.getInt(KEY_WATER_GOAL, 8).coerceIn(4, 16),
-      gymHistoryDates = prefs.getStringSet(KEY_GYM_HISTORY, emptySet())?.toSet() ?: emptySet(),
-      eatWellHistoryDates = prefs.getStringSet(KEY_EAT_HISTORY, emptySet())?.toSet() ?: emptySet(),
-      coursesHistoryDates = prefs.getStringSet(KEY_COURSES_HISTORY, emptySet())?.toSet() ?: emptySet(),
-      waterHistoryDates = prefs.getStringSet(KEY_WATER_HISTORY, emptySet())?.toSet() ?: emptySet(),
+      habits = loadHabits(),
       bigOneThing = prefs.getString(KEY_BIG_ONE_THING, DEFAULT_BIG_ONE_THING) ?: DEFAULT_BIG_ONE_THING,
       weeklyMilestones = loadWeeklyMilestones(),
       dailyOneThing = prefs.getString(KEY_DAILY_ONE_THING, DEFAULT_DAILY_ONE_THING) ?: DEFAULT_DAILY_ONE_THING,
@@ -312,6 +457,49 @@ class FocusTrackerPreferences private constructor(context: Context) {
       showDailyWinnerQuotes = prefs.getBoolean(KEY_SHOW_WINNER_QUOTES, true),
       quoteOffset = prefs.getInt(KEY_QUOTE_OFFSET, 0)
     )
+  }
+
+  private fun loadHabits(): List<UserHabit> {
+    val raw = prefs.getString(KEY_DYNAMIC_HABITS, null)
+    if (raw.isNullOrBlank()) return FocusTrackerLogic.defaultHabits()
+    val parsed = raw.split(ITEM_SEP).mapNotNull { entry ->
+      val p = entry.split(FIELD_SEP)
+      if (p.size < 9) return@mapNotNull null
+      val type = HabitType.entries.firstOrNull { it.name == p[3] } ?: HabitType.CHECK
+      val dates = if (p[8].isBlank()) emptySet() else p[8].split(',').filter { it.isNotBlank() }.toSet()
+      UserHabit(
+        id = p[0],
+        name = p[1],
+        shortLabel = p[2],
+        type = type,
+        dailyGoal = p[4].toIntOrNull()?.coerceAtLeast(1) ?: 1,
+        unitLabel = p[5],
+        weeklyTarget = p[6].toIntOrNull()?.coerceIn(0, 7) ?: 0,
+        todayCount = p[7].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+        historyDates = dates
+      )
+    }
+    return parsed.ifEmpty { FocusTrackerLogic.defaultHabits() }
+  }
+
+  private fun saveHabits(items: List<UserHabit>) {
+    prefs.edit().putString(KEY_DYNAMIC_HABITS, serializeHabits(items)).apply()
+  }
+
+  private fun serializeHabits(items: List<UserHabit>): String {
+    return items.joinToString(ITEM_SEP) { h ->
+      listOf(
+        sanitize(h.id),
+        sanitize(h.name),
+        sanitize(h.shortLabel),
+        h.type.name,
+        h.dailyGoal.toString(),
+        sanitize(h.unitLabel),
+        h.weeklyTarget.toString(),
+        h.todayCount.toString(),
+        h.historyDates.joinToString(",")
+      ).joinToString(FIELD_SEP)
+    }
   }
 
   private fun loadWeeklyMilestones(): List<WeeklyMilestone> {
@@ -335,24 +523,20 @@ class FocusTrackerPreferences private constructor(context: Context) {
 
   private fun serializeMilestones(items: List<WeeklyMilestone>): String {
     return items.joinToString(ITEM_SEP) { m ->
-      val cleanTitle = m.title.replace(FIELD_SEP, " ").replace(ITEM_SEP, " ")
-      "${m.id}$FIELD_SEP${if (m.completed) "1" else "0"}$FIELD_SEP$cleanTitle"
+      "${sanitize(m.id)}$FIELD_SEP${if (m.completed) "1" else "0"}$FIELD_SEP${sanitize(m.title)}"
     }
   }
 
+  private fun sanitize(value: String): String =
+    value.replace("\n", " ").replace(FIELD_SEP, " ").replace(ITEM_SEP, " ").trim()
+
   companion object {
     private const val PREFS_NAME = "calma_focus_tracker_prefs"
+    private const val MAX_HABITS = 6
+
     private const val KEY_TRACKER_DATE = "tracker_date"
     private const val KEY_WEEK_KEY = "tracker_week_key"
-    private const val KEY_GYM_DONE = "gym_done"
-    private const val KEY_EAT_DONE = "eat_done"
-    private const val KEY_COURSES_DONE = "courses_done"
-    private const val KEY_WATER_TODAY = "water_today"
-    private const val KEY_WATER_GOAL = "water_goal"
-    private const val KEY_GYM_HISTORY = "gym_history"
-    private const val KEY_EAT_HISTORY = "eat_history"
-    private const val KEY_COURSES_HISTORY = "courses_history"
-    private const val KEY_WATER_HISTORY = "water_history"
+    private const val KEY_DYNAMIC_HABITS = "dynamic_habits_v2"
     private const val KEY_BIG_ONE_THING = "big_one_thing"
     private const val KEY_WEEKLY_MILESTONES = "weekly_milestones"
     private const val KEY_DAILY_ONE_THING = "daily_one_thing"
@@ -362,13 +546,24 @@ class FocusTrackerPreferences private constructor(context: Context) {
     private const val KEY_SHOW_WINNER_QUOTES = "show_winner_quotes"
     private const val KEY_QUOTE_OFFSET = "quote_offset"
 
+    // Claves legacy v1.0.0 para migración automática sin pérdida de datos
+    private const val KEY_LEGACY_GYM_DONE = "gym_done"
+    private const val KEY_LEGACY_EAT_DONE = "eat_done"
+    private const val KEY_LEGACY_COURSES_DONE = "courses_done"
+    private const val KEY_LEGACY_WATER_TODAY = "water_today"
+    private const val KEY_LEGACY_WATER_GOAL = "water_goal"
+    private const val KEY_LEGACY_GYM_HISTORY = "gym_history"
+    private const val KEY_LEGACY_EAT_HISTORY = "eat_history"
+    private const val KEY_LEGACY_COURSES_HISTORY = "courses_history"
+    private const val KEY_LEGACY_WATER_HISTORY = "water_history"
+
     private const val FIELD_SEP = "\u001F"
     private const val ITEM_SEP = "\u001E"
 
     private const val DEFAULT_BIG_ONE_THING =
-      "Estar en mi mejor forma, sacar el carnet del autobús, validar mis 2 estrategias y terminar Hybrid."
+      "Construir mi versión más fuerte, enfocada y libre."
     private const val DEFAULT_DAILY_ONE_THING =
-      "Estudiar el carnet del autobús sin distracciones hoy."
+      "Dedicar un bloque sin distracciones a mi prioridad de hoy."
 
     @Volatile
     private var INSTANCE: FocusTrackerPreferences? = null

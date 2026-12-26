@@ -4,34 +4,38 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.WeekFields
 
-enum class HabitId(
-  val shortLabel: String,
-  val fullLabel: String,
-  val subtitle: String,
-  val isCounter: Boolean = false
-) {
-  GYM(
-    shortLabel = "Gym",
-    fullLabel = "Ir al gym (mín. 4/sem.)",
-    subtitle = "Fuerza, constancia y mínimo 4 sesiones por semana"
-  ),
-  EAT_WELL(
-    shortLabel = "Comer bien",
-    fullLabel = "Comer bien",
-    subtitle = "Alimentación limpia que nutre tu mente"
-  ),
-  COURSES(
-    shortLabel = "Estudio",
-    fullLabel = "Carnet · Hybrid · Backtesting",
-    subtitle = "Estudiar autobús, curso Hybrid y tus 2 estrategias"
-  ),
-  WATER(
-    shortLabel = "Agua",
-    fullLabel = "Beber agua a diario",
-    subtitle = "Hidratación constante todo el día",
-    isCounter = true
-  )
+enum class HabitType {
+  CHECK,
+  COUNTER
 }
+
+data class UserHabit(
+  val id: String,
+  val name: String,
+  val shortLabel: String,
+  val type: HabitType = HabitType.CHECK,
+  val dailyGoal: Int = 1,
+  val unitLabel: String = "",
+  val weeklyTarget: Int = 0,
+  val todayCount: Int = 0,
+  val historyDates: Set<String> = emptySet()
+) {
+  val isDoneToday: Boolean
+    get() = todayCount >= dailyGoal.coerceAtLeast(1)
+
+  val progressFraction: Float
+    get() = (todayCount.toFloat() / dailyGoal.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+}
+
+data class HabitTemplate(
+  val key: String,
+  val name: String,
+  val shortLabel: String,
+  val type: HabitType = HabitType.CHECK,
+  val dailyGoal: Int = 1,
+  val unitLabel: String = "",
+  val weeklyTarget: Int = 0
+)
 
 data class WeeklyMilestone(
   val id: String,
@@ -42,22 +46,12 @@ data class WeeklyMilestone(
 data class FocusTrackerState(
   val dateIso: String = LocalDate.now().toString(),
   val weekKey: String = FocusTrackerLogic.weekKeyFor(LocalDate.now()),
-  // Hábitos de hoy
-  val gymDoneToday: Boolean = false,
-  val eatWellDoneToday: Boolean = false,
-  val coursesDoneToday: Boolean = false,
-  val waterGlassesToday: Int = 0,
-  val waterGoalGlasses: Int = 8,
-  // Historial por fecha ISO ("2026-12-26") para rachas y vista de 7 días
-  val gymHistoryDates: Set<String> = emptySet(),
-  val eatWellHistoryDates: Set<String> = emptySet(),
-  val coursesHistoryDates: Set<String> = emptySet(),
-  val waterHistoryDates: Set<String> = emptySet(),
+  // Hábitos totalmente configurables por cada usuario (hasta 6 activos)
+  val habits: List<UserHabit> = FocusTrackerLogic.defaultHabits(),
   // Lo Único (Gary Keller — Efecto Dominó)
-  val bigOneThing: String =
-    "Estar en mi mejor forma, sacar el carnet del autobús, validar mis 2 estrategias y terminar Hybrid.",
+  val bigOneThing: String = "Construir mi versión más fuerte, enfocada y libre.",
   val weeklyMilestones: List<WeeklyMilestone> = FocusTrackerLogic.defaultWeeklyMilestones(),
-  val dailyOneThing: String = "Estudiar el carnet del autobús sin distracciones hoy.",
+  val dailyOneThing: String = "Dedicar un bloque sin distracciones a mi prioridad de hoy.",
   val dailyOneThingDone: Boolean = false,
   val dominoesKnockedThisWeek: Int = 0,
   // Bloques de enfoque profundo (Time Blocking de Gary Keller)
@@ -66,20 +60,91 @@ data class FocusTrackerState(
   val showDailyWinnerQuotes: Boolean = true,
   val quoteOffset: Int = 0
 ) {
-  val waterDoneToday: Boolean
-    get() = waterGlassesToday >= waterGoalGlasses
-
   val completedHabitsToday: Int
-    get() = listOf(gymDoneToday, eatWellDoneToday, coursesDoneToday, waterDoneToday).count { it }
+    get() = habits.count { it.isDoneToday }
 
   val totalHabits: Int
-    get() = 4
+    get() = habits.size
 
   val completedWeeklyCount: Int
     get() = weeklyMilestones.count { it.completed }
 }
 
 object FocusTrackerLogic {
+
+  val HABIT_TEMPLATES: List<HabitTemplate> = listOf(
+    HabitTemplate(
+      key = "gym",
+      name = "Ir al gym",
+      shortLabel = "Gym",
+      type = HabitType.CHECK,
+      dailyGoal = 1,
+      weeklyTarget = 4
+    ),
+    HabitTemplate(
+      key = "eat_well",
+      name = "Comer bien",
+      shortLabel = "Comer bien",
+      type = HabitType.CHECK,
+      dailyGoal = 1
+    ),
+    HabitTemplate(
+      key = "study",
+      name = "Estudiar / Cursos",
+      shortLabel = "Estudio",
+      type = HabitType.CHECK,
+      dailyGoal = 1
+    ),
+    HabitTemplate(
+      key = "water",
+      name = "Beber agua",
+      shortLabel = "Agua",
+      type = HabitType.COUNTER,
+      dailyGoal = 8,
+      unitLabel = "vasos"
+    ),
+    HabitTemplate(
+      key = "read",
+      name = "Leer cada día",
+      shortLabel = "Leer",
+      type = HabitType.COUNTER,
+      dailyGoal = 20,
+      unitLabel = "min"
+    ),
+    HabitTemplate(
+      key = "meditate",
+      name = "Meditar / Respirar",
+      shortLabel = "Meditar",
+      type = HabitType.CHECK,
+      dailyGoal = 1
+    ),
+    HabitTemplate(
+      key = "walk",
+      name = "Caminar",
+      shortLabel = "Caminar",
+      type = HabitType.CHECK,
+      dailyGoal = 1
+    ),
+    HabitTemplate(
+      key = "sleep",
+      name = "Dormir 8 horas",
+      shortLabel = "Dormir",
+      type = HabitType.CHECK,
+      dailyGoal = 1
+    )
+  )
+
+  fun defaultHabits(): List<UserHabit> = HABIT_TEMPLATES.take(4).map { t ->
+    UserHabit(
+      id = t.key,
+      name = t.name,
+      shortLabel = t.shortLabel,
+      type = t.type,
+      dailyGoal = t.dailyGoal,
+      unitLabel = t.unitLabel,
+      weeklyTarget = t.weeklyTarget
+    )
+  }
 
   fun weekKeyFor(date: LocalDate): String {
     val wf = WeekFields.ISO
@@ -111,9 +176,6 @@ object FocusTrackerLogic {
     return streak
   }
 
-  /**
-   * Devuelve el estado de los 7 días de la semana actual (Lunes..Domingo) para mostrar puntos zen.
-   */
   fun currentWeekDots(completedDatesIso: Set<String>, today: LocalDate): List<Boolean> {
     val monday = weekStartFor(today)
     return (0L..6L).map { offset ->
@@ -128,21 +190,36 @@ object FocusTrackerLogic {
   fun defaultWeeklyMilestones(): List<WeeklyMilestone> = listOf(
     WeeklyMilestone(
       id = "w1",
-      title = "Ir al gym mínimo 4 veces esta semana"
+      title = "Cumplir mi entrenamiento esta semana"
     ),
     WeeklyMilestone(
       id = "w2",
-      title = "Estudiar el carnet del autobús"
+      title = "Avanzar mi objetivo principal de estudio o trabajo"
     ),
     WeeklyMilestone(
       id = "w3",
-      title = "Hacer backtesting de las 2 estrategias que me quedan"
-    ),
-    WeeklyMilestone(
-      id = "w4",
-      title = "Terminar el curso de Hybrid"
+      title = "Completar una tarea decisiva que me acerque a Lo Único"
     )
   )
+
+  /**
+   * Genera una etiqueta corta y limpia para el botón de 1 toque de cualquier meta semanal.
+   */
+  fun shortChipLabel(title: String): String {
+    val stopWords = setOf(
+      "ir", "al", "la", "el", "los", "las", "de", "del", "en", "para", "por",
+      "mi", "mis", "un", "una", "hacer", "terminar", "estudiar", "cumplir",
+      "avanzar", "completar", "dar", "esta", "semana"
+    )
+    val words = title.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (words.isEmpty()) return "Meta"
+    val meaningful = words.firstOrNull { w ->
+      w.lowercase().replace(Regex("[^a-záéíóúñ0-9]"), "") !in stopWords
+    } ?: words.first()
+    val cleaned = meaningful.replace(Regex("[^A-Za-zÁÉÍÓÚáéíóúÑñ0-9]"), "")
+    val base = cleaned.ifBlank { words.first() }
+    return base.replaceFirstChar { it.uppercaseChar() }.take(12)
+  }
 
   fun pruneOldHistory(datesIso: Set<String>, today: LocalDate, keepDays: Long = 90): Set<String> {
     val cutoff = today.minusDays(keepDays).toString()

@@ -63,6 +63,16 @@ class ZenPreferences private constructor(context: Context) {
     _settings.value = loadSettings()
   }
 
+  fun setNotificationBlockerEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_NOTIFICATION_BLOCKER_ENABLED, enabled).apply()
+    _settings.value = loadSettings()
+  }
+
+  fun setZenDndEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_ZEN_DND_ENABLED, enabled).apply()
+    _settings.value = loadSettings()
+  }
+
   fun setCallFilterEnabled(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_CALL_FILTER_ENABLED, enabled).apply()
     _settings.value = loadSettings()
@@ -94,6 +104,11 @@ class ZenPreferences private constructor(context: Context) {
     _settings.value = loadSettings()
   }
 
+  fun setOnboardingCompleted(completed: Boolean) {
+    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, completed).apply()
+    _settings.value = loadSettings()
+  }
+
   fun setBackgroundMotion(motion: ZenBackgroundMotion) {
     prefs.edit().putString(KEY_BACKGROUND_MOTION, motion.name).apply()
     _settings.value = loadSettings()
@@ -121,6 +136,13 @@ class ZenPreferences private constructor(context: Context) {
     _settings.value = loadSettings()
   }
 
+  fun incrementBlockedNotificationsToday() {
+    ensureTodayDate()
+    val updated = prefs.getInt(KEY_BLOCKED_NOTIFICATIONS_TODAY, 0) + 1
+    prefs.edit().putInt(KEY_BLOCKED_NOTIFICATIONS_TODAY, updated).apply()
+    _settings.value = loadSettings()
+  }
+
   fun incrementBlockedCallsToday() {
     ensureTodayDate()
     val updated = prefs.getInt(KEY_BLOCKED_CALLS_TODAY, 0) + 1
@@ -135,6 +157,7 @@ class ZenPreferences private constructor(context: Context) {
       prefs.edit()
         .putString(KEY_COUNTER_DATE, today)
         .putInt(KEY_BLOCKED_APPS_TODAY, 0)
+        .putInt(KEY_BLOCKED_NOTIFICATIONS_TODAY, 0)
         .putInt(KEY_BLOCKED_CALLS_TODAY, 0)
         .apply()
     }
@@ -160,6 +183,8 @@ class ZenPreferences private constructor(context: Context) {
     return ZenSettings(
       allowedPackages = prefs.getStringSet(KEY_ALLOWED_PACKAGES, emptySet())?.toSet() ?: emptySet(),
       appBlockerEnabled = prefs.getBoolean(KEY_APP_BLOCKER_ENABLED, true),
+      notificationBlockerEnabled = prefs.getBoolean(KEY_NOTIFICATION_BLOCKER_ENABLED, true),
+      zenDndEnabled = prefs.getBoolean(KEY_ZEN_DND_ENABLED, false),
       callFilterEnabled = prefs.getBoolean(KEY_CALL_FILTER_ENABLED, true),
       hideBlockedFromCallLog = prefs.getBoolean(KEY_HIDE_BLOCKED_CALL_LOG, false),
       holdToOpenSettings = prefs.getBoolean(KEY_HOLD_TO_OPEN_SETTINGS, true),
@@ -171,8 +196,14 @@ class ZenPreferences private constructor(context: Context) {
       ambientSound = ambientSound,
       ambientVolume = prefs.getFloat(KEY_AMBIENT_VOLUME, 0.30f),
       blockedAppsToday = if (sameDay) prefs.getInt(KEY_BLOCKED_APPS_TODAY, 0) else 0,
+      blockedNotificationsToday = if (sameDay) prefs.getInt(KEY_BLOCKED_NOTIFICATIONS_TODAY, 0) else 0,
       blockedCallsToday = if (sameDay) prefs.getInt(KEY_BLOCKED_CALLS_TODAY, 0) else 0,
-      hasCompletedInitialSeed = prefs.getBoolean(KEY_INITIAL_SEEDED, false)
+      hasCompletedInitialSeed = prefs.getBoolean(KEY_INITIAL_SEEDED, false),
+      // Usuarios que ya venían de v1.0.0 entran directo al inicio sin interrupciones
+      hasCompletedOnboarding = prefs.getBoolean(
+        KEY_ONBOARDING_COMPLETED,
+        prefs.getBoolean(KEY_INITIAL_SEEDED, false)
+      )
     )
   }
 
@@ -180,6 +211,8 @@ class ZenPreferences private constructor(context: Context) {
     private const val PREFS_NAME = "calma_zen_prefs"
     private const val KEY_ALLOWED_PACKAGES = "allowed_packages"
     private const val KEY_APP_BLOCKER_ENABLED = "app_blocker_enabled"
+    private const val KEY_NOTIFICATION_BLOCKER_ENABLED = "notification_blocker_enabled"
+    private const val KEY_ZEN_DND_ENABLED = "zen_dnd_enabled"
     private const val KEY_CALL_FILTER_ENABLED = "call_filter_enabled"
     private const val KEY_HIDE_BLOCKED_CALL_LOG = "hide_blocked_call_log"
     private const val KEY_HOLD_TO_OPEN_SETTINGS = "hold_to_open_settings"
@@ -192,8 +225,10 @@ class ZenPreferences private constructor(context: Context) {
     private const val KEY_AMBIENT_VOLUME = "ambient_volume"
     private const val KEY_COUNTER_DATE = "counter_date"
     private const val KEY_BLOCKED_APPS_TODAY = "blocked_apps_today"
+    private const val KEY_BLOCKED_NOTIFICATIONS_TODAY = "blocked_notifications_today"
     private const val KEY_BLOCKED_CALLS_TODAY = "blocked_calls_today"
     private const val KEY_INITIAL_SEEDED = "initial_seeded"
+    private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
     private const val DEFAULT_INTENTION = "Respira. Solo lo esencial."
 
     @Volatile

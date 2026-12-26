@@ -84,6 +84,9 @@ class ZenAppBlockerService : AccessibilityService() {
 
     preferences.incrementBlockedAppsToday()
 
+    // Expulsamos inmediatamente la app prohibida volviendo al launcher y mostrando la pausa zen
+    runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
+
     val appLabel = appsRepository.getAppLabel(targetPackage)
     val shieldIntent = Intent(this, ZenShieldActivity::class.java).apply {
       addFlags(

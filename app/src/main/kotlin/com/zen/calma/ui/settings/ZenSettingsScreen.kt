@@ -60,6 +60,8 @@ fun ZenSettingsScreen(
   onBack: () -> Unit,
   onToggleAllowedApp: (String) -> Unit,
   onToggleAppBlocker: (Boolean) -> Unit,
+  onToggleNotificationBlocker: (Boolean) -> Unit,
+  onToggleZenDnd: (Boolean) -> Unit,
   onToggleCallFilter: (Boolean) -> Unit,
   onToggleHideBlockedCallLog: (Boolean) -> Unit,
   onToggleHoldToOpenSettings: (Boolean) -> Unit,
@@ -74,11 +76,15 @@ fun ZenSettingsScreen(
   onPlayBambooTap: () -> Unit,
   onPlayWaterDrop: () -> Unit,
   onRequestDefaultLauncher: () -> Unit,
+  onOpenHomeSettingsDirect: () -> Unit,
   onOpenAccessibilitySettings: () -> Unit,
+  onOpenNotificationListenerSettings: () -> Unit,
+  onOpenDndAccessSettings: () -> Unit,
   onOpenAppDetailsSettings: () -> Unit,
   onRequestCallProtection: () -> Unit,
   onCheckForUpdates: () -> Unit,
   onDownloadAndInstallUpdate: () -> Unit,
+  onOpenOnboardingWizard: () -> Unit,
   onPreviewZenShield: () -> Unit
 ) {
   var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
@@ -177,6 +183,14 @@ fun ZenSettingsScreen(
             onPlayBambooTap()
             onToggleAppBlocker(it)
           },
+          onToggleNotificationBlocker = {
+            onPlayBambooTap()
+            onToggleNotificationBlocker(it)
+          },
+          onToggleZenDnd = {
+            onPlayBambooTap()
+            onToggleZenDnd(it)
+          },
           onToggleCallFilter = {
             onPlayBambooTap()
             onToggleCallFilter(it)
@@ -186,7 +200,10 @@ fun ZenSettingsScreen(
             onToggleHideBlockedCallLog(it)
           },
           onRequestDefaultLauncher = onRequestDefaultLauncher,
+          onOpenHomeSettingsDirect = onOpenHomeSettingsDirect,
           onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+          onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
+          onOpenDndAccessSettings = onOpenDndAccessSettings,
           onOpenAppDetailsSettings = onOpenAppDetailsSettings,
           onRequestCallProtection = onRequestCallProtection
         )
@@ -229,6 +246,7 @@ fun ZenSettingsScreen(
           onPlaySampleSound = onPlayWaterDrop,
           onCheckForUpdates = onCheckForUpdates,
           onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+          onOpenOnboardingWizard = onOpenOnboardingWizard,
           onPreviewZenShield = onPreviewZenShield
         )
       }
@@ -356,10 +374,15 @@ private fun AppsWhitelistTab(
 private fun ProtectionTab(
   uiState: CalmaUiState,
   onToggleAppBlocker: (Boolean) -> Unit,
+  onToggleNotificationBlocker: (Boolean) -> Unit,
+  onToggleZenDnd: (Boolean) -> Unit,
   onToggleCallFilter: (Boolean) -> Unit,
   onToggleHideBlockedCallLog: (Boolean) -> Unit,
   onRequestDefaultLauncher: () -> Unit,
+  onOpenHomeSettingsDirect: () -> Unit,
   onOpenAccessibilitySettings: () -> Unit,
+  onOpenNotificationListenerSettings: () -> Unit,
+  onOpenDndAccessSettings: () -> Unit,
   onOpenAppDetailsSettings: () -> Unit,
   onRequestCallProtection: () -> Unit
 ) {
@@ -372,16 +395,189 @@ private fun ProtectionTab(
       .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
+    // PASO 1: Launcher principal (imprescindible para no poder salirse de Calma)
     ZenCard {
       StatusHeader(
-        title = "Solo teléfonos guardados",
+        title = "1. Launcher principal",
+        isActive = status.isDefaultLauncher,
+        activeText = "Fijado ✓",
+        inactiveText = "Paso clave"
+      )
+
+      Text(
+        text = "Sustituye la pantalla de inicio de Android por Calma para que el botón Inicio siempre vuelva aquí y nunca vuelvas al menú antiguo.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      if (!status.isDefaultLauncher) {
+        Button(
+          onClick = onRequestDefaultLauncher,
+          shape = RoundedCornerShape(12.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text("Fijar Calma como pantalla de inicio", style = MaterialTheme.typography.labelLarge)
+        }
+        OutlinedButton(
+          onClick = onOpenHomeSettingsDirect,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "Abrir Ajustes de «App de inicio»",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+    }
+
+    // PASO 2: Bloqueo real de apps prohibidas
+    ZenCard {
+      StatusHeader(
+        title = "2. Bloquear apps prohibidas",
+        isActive = status.isAccessibilityEnabled && settings.appBlockerEnabled,
+        activeText = "Activo ✓",
+        inactiveText = if (!status.isAccessibilityEnabled) "Activar servicio" else "En pausa"
+      )
+
+      Text(
+        text = "Si intentas abrir cualquier app fuera de tu lista (aunque sea desde Recientes o enlaces), Calma te devuelve al instante a tu enfoque.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      if (!status.isAccessibilityEnabled) {
+        Button(
+          onClick = onOpenAccessibilitySettings,
+          shape = RoundedCornerShape(12.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text("Abrir Accesibilidad · Activar Calma", style = MaterialTheme.typography.labelLarge)
+        }
+        OutlinedButton(
+          onClick = onOpenAppDetailsSettings,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "Info de Calma (si sale «restringido» en Android 13+)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+
+      ZenSwitchRow(
+        label = "Escudo de apps encendido",
+        checked = settings.appBlockerEnabled,
+        onCheckedChange = onToggleAppBlocker
+      )
+
+      if (settings.blockedAppsToday > 0) {
+        Text(
+          text = "Apps distractoras frenadas hoy: ${settings.blockedAppsToday}",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary
+        )
+      }
+    }
+
+    // PASO 3: Bloquear notificaciones y avisos de apps prohibidas
+    ZenCard {
+      StatusHeader(
+        title = "3. Bloquear notificaciones",
+        isActive = status.isNotificationListenerEnabled && settings.notificationBlockerEnabled,
+        activeText = "Activo ✓",
+        inactiveText = if (!status.isNotificationListenerEnabled) "Activar acceso" else "En pausa"
+      )
+
+      Text(
+        text = "Elimina automáticamente las notificaciones de todas las apps prohibidas (redes, juegos, promos) respetando llamadas, alarmas y tus apps visibles.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      if (!status.isNotificationListenerEnabled) {
+        Button(
+          onClick = onOpenNotificationListenerSettings,
+          shape = RoundedCornerShape(12.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text("Permitir acceso a notificaciones", style = MaterialTheme.typography.labelLarge)
+        }
+      }
+
+      ZenSwitchRow(
+        label = "Eliminar notificaciones prohibidas",
+        checked = settings.notificationBlockerEnabled,
+        onCheckedChange = onToggleNotificationBlocker
+      )
+
+      HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+
+      if (!status.hasDndAccess) {
+        OutlinedButton(
+          onClick = onOpenDndAccessSettings,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "Permitir Silencio Zen (No Molestar prioritario)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
+      }
+
+      ZenSwitchRow(
+        label = "Silencio Zen (sin avisos emergentes)",
+        subtitle = "Suprime banners y pantalla encendida; solo suenan contactos y alarmas",
+        checked = settings.zenDndEnabled && status.hasDndAccess,
+        onCheckedChange = { enabled ->
+          if (enabled && !status.hasDndAccess) {
+            onOpenDndAccessSettings()
+          } else {
+            onToggleZenDnd(enabled)
+          }
+        }
+      )
+
+      if (settings.blockedNotificationsToday > 0) {
+        Text(
+          text = "Notificaciones prohibidas eliminadas hoy: ${settings.blockedNotificationsToday}",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary
+        )
+      }
+    }
+
+    // PASO 4: Solo teléfonos guardados
+    ZenCard {
+      StatusHeader(
+        title = "4. Solo teléfonos guardados",
         isActive = status.isCallProtectionReady && settings.callFilterEnabled,
-        activeText = "Protegido",
+        activeText = "Protegido ✓",
         inactiveText = if (!status.isCallProtectionReady) "Falta permiso" else "En pausa"
       )
 
       Text(
-        text = "Solo sonarán las llamadas de personas guardadas en tus contactos. Cualquier número de fuera u oculto se silencia al instante sin molestarte.",
+        text = "Solo sonarán las llamadas de personas guardadas en tus contactos. Cualquier número externo u oculto se silencia al instante.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
@@ -437,91 +633,6 @@ private fun ProtectionTab(
       }
     }
 
-    ZenCard {
-      StatusHeader(
-        title = "Bloqueo real de apps prohibidas",
-        isActive = status.isAccessibilityEnabled && settings.appBlockerEnabled,
-        activeText = "Activo",
-        inactiveText = if (!status.isAccessibilityEnabled) "Activar servicio" else "En pausa"
-      )
-
-      Text(
-        text = "Aunque una app prohibida intente abrirse desde una notificación o enlace, Calma la frena y te devuelve a una pausa de respiración.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-
-      if (!status.isAccessibilityEnabled) {
-        Button(
-          onClick = onOpenAccessibilitySettings,
-          shape = RoundedCornerShape(12.dp),
-          colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-          ),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Text("Abrir Accesibilidad · Activar Calma", style = MaterialTheme.typography.labelLarge)
-        }
-        OutlinedButton(
-          onClick = onOpenAppDetailsSettings,
-          shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Text(
-            text = "Info de Calma (si sale «restringido» en Android 13+)",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-        }
-      }
-
-      ZenSwitchRow(
-        label = "Escudo de enfoque encendido",
-        checked = settings.appBlockerEnabled,
-        onCheckedChange = onToggleAppBlocker
-      )
-
-      if (settings.blockedAppsToday > 0) {
-        Text(
-          text = "Distracciones frenadas hoy: ${settings.blockedAppsToday}",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.primary
-        )
-      }
-    }
-
-    ZenCard {
-      StatusHeader(
-        title = "Launcher principal",
-        isActive = status.isDefaultLauncher,
-        activeText = "Predeterminado",
-        inactiveText = "Sin configurar"
-      )
-
-      Text(
-        text = "Pon Calma como pantalla de inicio fija para vivir siempre en un teléfono silencioso y sin ruido.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-
-      if (!status.isDefaultLauncher) {
-        OutlinedButton(
-          onClick = onRequestDefaultLauncher,
-          shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Text(
-            text = "Elegir Calma como inicio",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-          )
-        }
-      }
-    }
-
     Spacer(modifier = Modifier.height(12.dp))
   }
 }
@@ -541,6 +652,7 @@ private fun AmbienceTab(
   onPlaySampleSound: () -> Unit,
   onCheckForUpdates: () -> Unit,
   onDownloadAndInstallUpdate: () -> Unit,
+  onOpenOnboardingWizard: () -> Unit,
   onPreviewZenShield: () -> Unit
 ) {
   val settings = uiState.settings
@@ -836,6 +948,19 @@ private fun AmbienceTab(
           )
         }
       }
+    }
+
+    OutlinedButton(
+      onClick = onOpenOnboardingWizard,
+      shape = RoundedCornerShape(12.dp),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Text(
+        text = "Abrir asistente de configuración rápida",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
     }
 
     OutlinedButton(

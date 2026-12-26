@@ -43,7 +43,6 @@ class FocusTrackerLogicTest {
 
   @Test
   fun generatesSevenDayWeekDotsMondayToSunday() {
-    // 2026-12-26 is Saturday (index 5 in Monday..Sunday)
     val saturday = LocalDate.of(2026, 12, 26)
     val monday = LocalDate.of(2026, 12, 21)
     val dots = FocusTrackerLogic.currentWeekDots(
@@ -51,24 +50,29 @@ class FocusTrackerLogicTest {
       today = saturday
     )
     assertEquals(7, dots.size)
-    assertTrue(dots[0])  // Monday
-    assertFalse(dots[1]) // Tuesday
-    assertTrue(dots[5])  // Saturday
-    assertFalse(dots[6]) // Sunday
+    assertTrue(dots[0])
+    assertFalse(dots[1])
+    assertTrue(dots[5])
+    assertFalse(dots[6])
   }
 
   @Test
-  fun defaultWeeklyMilestonesIncludesAllFourPersonalGoals() {
-    val defaults = FocusTrackerLogic.defaultWeeklyMilestones()
-    assertEquals(4, defaults.size)
-    assertTrue(defaults.any { it.title.contains("gym", ignoreCase = true) })
-    assertTrue(defaults.any { it.title.contains("autobús", ignoreCase = true) })
-    assertTrue(defaults.any { it.title.contains("backtesting", ignoreCase = true) })
-    assertTrue(defaults.any { it.title.contains("Hybrid", ignoreCase = true) })
+  fun providesUniversalDefaultsAndTemplatesForAnyUser() {
+    assertTrue(FocusTrackerLogic.defaultWeeklyMilestones().size >= 3)
+    assertEquals(4, FocusTrackerLogic.defaultHabits().size)
+    assertTrue(FocusTrackerLogic.HABIT_TEMPLATES.size >= 8)
   }
 
   @Test
-  fun countsWeeklyGymSessionsAccurately() {
+  fun generatesCleanShortChipLabelsFromAnyUserGoal() {
+    assertEquals("Carnet", FocusTrackerLogic.shortChipLabel("Estudiar el carnet del autobús"))
+    assertEquals("Backtesting", FocusTrackerLogic.shortChipLabel("Hacer backtesting de 2 estrategias"))
+    assertEquals("Curso", FocusTrackerLogic.shortChipLabel("Terminar el curso de Hybrid"))
+    assertEquals("Gym", FocusTrackerLogic.shortChipLabel("Ir al gym mínimo 4 veces"))
+  }
+
+  @Test
+  fun countsWeeklySessionsAndTracksCounterHabitProgress() {
     val saturday = LocalDate.of(2026, 12, 26)
     val monday = LocalDate.of(2026, 12, 21)
     val dates = setOf(
@@ -76,9 +80,22 @@ class FocusTrackerLogicTest {
       monday.plusDays(1).toString(),
       monday.plusDays(3).toString(),
       saturday.toString(),
-      monday.minusDays(2).toString() // semana anterior, no debe sumar
+      monday.minusDays(2).toString()
     )
     assertEquals(4, FocusTrackerLogic.currentWeekCount(dates, saturday))
+
+    val water = UserHabit(
+      id = "water",
+      name = "Beber agua",
+      shortLabel = "Agua",
+      type = HabitType.COUNTER,
+      dailyGoal = 8,
+      unitLabel = "vasos",
+      todayCount = 4
+    )
+    assertFalse(water.isDoneToday)
+    assertEquals(0.5f, water.progressFraction, 0.001f)
+    assertTrue(water.copy(todayCount = 8).isDoneToday)
   }
 
   @Test

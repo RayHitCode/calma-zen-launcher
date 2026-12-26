@@ -10,12 +10,14 @@ import com.zen.calma.data.FocusTrackerPreferences
 import com.zen.calma.data.InstalledAppsRepository
 import com.zen.calma.data.ProtectionStatusHelper
 import com.zen.calma.data.UpdateCheckOutcome
+import com.zen.calma.data.ZenDndHelper
 import com.zen.calma.data.ZenPreferences
 import com.zen.calma.domain.AvailableRelease
 import com.zen.calma.domain.FocusTrackerState
-import java.io.File
-import com.zen.calma.domain.HabitId
+import com.zen.calma.domain.HabitTemplate
+import com.zen.calma.domain.HabitType
 import com.zen.calma.domain.InstalledApp
+import java.io.File
 import com.zen.calma.domain.ProtectionStatus
 import com.zen.calma.domain.ZenAmbientSound
 import com.zen.calma.domain.ZenBackgroundMotion
@@ -171,6 +173,15 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     preferences.setAppBlockerEnabled(enabled)
   }
 
+  fun setNotificationBlockerEnabled(enabled: Boolean) {
+    preferences.setNotificationBlockerEnabled(enabled)
+  }
+
+  fun setZenDndEnabled(enabled: Boolean) {
+    preferences.setZenDndEnabled(enabled)
+    ZenDndHelper.applyZenSilence(getApplication(), enabled)
+  }
+
   fun setCallFilterEnabled(enabled: Boolean) {
     preferences.setCallFilterEnabled(enabled)
   }
@@ -193,6 +204,10 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setThemeMode(mode: ZenThemeMode) {
     preferences.setThemeMode(mode)
+  }
+
+  fun setOnboardingCompleted(completed: Boolean) {
+    preferences.setOnboardingCompleted(completed)
   }
 
   fun setBackgroundMotion(motion: ZenBackgroundMotion) {
@@ -218,15 +233,33 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     preferences.setAmbientSound(next)
   }
 
-  // --- Hábitos, Lo Único y Frases de Ganador ---
+  // --- Hábitos dinámicos, Lo Único y Frases de Ganador ---
 
-  fun toggleHabit(habit: HabitId): Boolean = trackerPrefs.toggleHabit(habit)
+  fun tapHabit(habitId: String): Boolean = trackerPrefs.tapHabit(habitId)
 
-  fun incrementWater(): Int = trackerPrefs.incrementWaterGlass()
+  fun decrementHabit(habitId: String) = trackerPrefs.decrementHabit(habitId)
 
-  fun decrementWater(): Int = trackerPrefs.decrementWaterGlass()
+  fun addHabit(
+    name: String,
+    shortLabel: String = "",
+    type: HabitType = HabitType.CHECK,
+    dailyGoal: Int = 1,
+    unitLabel: String = "",
+    weeklyTarget: Int = 0
+  ) = trackerPrefs.addHabit(name, shortLabel, type, dailyGoal, unitLabel, weeklyTarget)
 
-  fun setWaterGoal(goal: Int) = trackerPrefs.setWaterGoal(goal)
+  fun toggleHabitTemplate(template: HabitTemplate) = trackerPrefs.toggleHabitTemplate(template)
+
+  fun updateHabit(
+    habitId: String,
+    name: String,
+    shortLabel: String,
+    dailyGoal: Int,
+    unitLabel: String,
+    weeklyTarget: Int
+  ) = trackerPrefs.updateHabit(habitId, name, shortLabel, dailyGoal, unitLabel, weeklyTarget)
+
+  fun removeHabit(habitId: String) = trackerPrefs.removeHabit(habitId)
 
   fun setBigOneThing(text: String) = trackerPrefs.setBigOneThing(text)
 
