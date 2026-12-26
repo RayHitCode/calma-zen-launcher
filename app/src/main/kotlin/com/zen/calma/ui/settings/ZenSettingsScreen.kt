@@ -1,0 +1,978 @@
+package com.zen.calma.ui.settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.zen.calma.BuildConfig
+import com.zen.calma.domain.InstalledApp
+import com.zen.calma.domain.UpdateVersionLogic
+import com.zen.calma.domain.ZenAmbientSound
+import com.zen.calma.domain.ZenBackgroundMotion
+import com.zen.calma.domain.ZenThemeMode
+import com.zen.calma.ui.CalmaUiState
+import com.zen.calma.ui.components.ZenAnimatedBackground
+
+@Composable
+fun ZenSettingsScreen(
+  uiState: CalmaUiState,
+  initialTab: Int = 0,
+  onBack: () -> Unit,
+  onToggleAllowedApp: (String) -> Unit,
+  onToggleAppBlocker: (Boolean) -> Unit,
+  onToggleCallFilter: (Boolean) -> Unit,
+  onToggleHideBlockedCallLog: (Boolean) -> Unit,
+  onToggleHoldToOpenSettings: (Boolean) -> Unit,
+  onChangeIntention: (String) -> Unit,
+  onToggleDailyWinnerQuotes: (Boolean) -> Unit,
+  onToggleQuietStats: (Boolean) -> Unit,
+  onChangeTheme: (ZenThemeMode) -> Unit,
+  onChangeBackgroundMotion: (ZenBackgroundMotion) -> Unit,
+  onToggleCalmTouchSounds: (Boolean) -> Unit,
+  onChangeAmbientSound: (ZenAmbientSound) -> Unit,
+  onChangeAmbientVolume: (Float) -> Unit,
+  onPlayBambooTap: () -> Unit,
+  onPlayWaterDrop: () -> Unit,
+  onRequestDefaultLauncher: () -> Unit,
+  onOpenAccessibilitySettings: () -> Unit,
+  onOpenAppDetailsSettings: () -> Unit,
+  onRequestCallProtection: () -> Unit,
+  onCheckForUpdates: () -> Unit,
+  onDownloadAndInstallUpdate: () -> Unit,
+  onPreviewZenShield: () -> Unit
+) {
+  var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    ZenAnimatedBackground(motion = uiState.settings.backgroundMotion)
+
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .padding(horizontal = 24.dp, vertical = 16.dp)
+    ) {
+      // Cabecera limpia
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        TextButton(onClick = {
+          onPlayBambooTap()
+          onBack()
+        }) {
+          Text(
+            text = "← Volver",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+        Text(
+          text = "Calma",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(modifier = Modifier.padding(horizontal = 28.dp))
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // Selector de 3 secciones
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(4.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          val tabs = listOf("Apps", "Protección", "Ambiente")
+          tabs.forEachIndexed { index, title ->
+            val active = selectedTab == index
+            Surface(
+              onClick = {
+                selectedTab = index
+                onPlayBambooTap()
+              },
+              modifier = Modifier.weight(1f),
+              shape = RoundedCornerShape(10.dp),
+              color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+            ) {
+              Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (active) {
+                  MaterialTheme.colorScheme.onPrimary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(vertical = 9.dp),
+                textAlign = TextAlign.Center
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(18.dp))
+
+      when (selectedTab) {
+        0 -> AppsWhitelistTab(
+          uiState = uiState,
+          onToggleAllowedApp = { pkg ->
+            onPlayBambooTap()
+            onToggleAllowedApp(pkg)
+          },
+          onKeystrokeSound = onPlayBambooTap
+        )
+
+        1 -> ProtectionTab(
+          uiState = uiState,
+          onToggleAppBlocker = {
+            onPlayBambooTap()
+            onToggleAppBlocker(it)
+          },
+          onToggleCallFilter = {
+            onPlayBambooTap()
+            onToggleCallFilter(it)
+          },
+          onToggleHideBlockedCallLog = {
+            onPlayBambooTap()
+            onToggleHideBlockedCallLog(it)
+          },
+          onRequestDefaultLauncher = onRequestDefaultLauncher,
+          onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+          onOpenAppDetailsSettings = onOpenAppDetailsSettings,
+          onRequestCallProtection = onRequestCallProtection
+        )
+
+        else -> AmbienceTab(
+          uiState = uiState,
+          onChangeTheme = {
+            onPlayBambooTap()
+            onChangeTheme(it)
+          },
+          onChangeBackgroundMotion = {
+            onPlayWaterDrop()
+            onChangeBackgroundMotion(it)
+          },
+          onToggleCalmTouchSounds = {
+            onToggleCalmTouchSounds(it)
+            if (it) onPlayWaterDrop()
+          },
+          onChangeAmbientSound = {
+            onPlayBambooTap()
+            onChangeAmbientSound(it)
+          },
+          onChangeAmbientVolume = onChangeAmbientVolume,
+          onChangeIntention = { text ->
+            onPlayBambooTap()
+            onChangeIntention(text)
+          },
+          onToggleDailyWinnerQuotes = {
+            onPlayBambooTap()
+            onToggleDailyWinnerQuotes(it)
+          },
+          onToggleHoldToOpenSettings = {
+            onPlayBambooTap()
+            onToggleHoldToOpenSettings(it)
+          },
+          onToggleQuietStats = {
+            onPlayBambooTap()
+            onToggleQuietStats(it)
+          },
+          onPlaySampleSound = onPlayWaterDrop,
+          onCheckForUpdates = onCheckForUpdates,
+          onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+          onPreviewZenShield = onPreviewZenShield
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AppsWhitelistTab(
+  uiState: CalmaUiState,
+  onToggleAllowedApp: (String) -> Unit,
+  onKeystrokeSound: () -> Unit
+) {
+  var query by remember { mutableStateOf("") }
+  val allowedSet = uiState.settings.allowedPackages
+
+  val filteredApps = remember(uiState.installedApps, allowedSet, query) {
+    val q = query.trim().lowercase()
+    val matching = if (q.isEmpty()) {
+      uiState.installedApps
+    } else {
+      uiState.installedApps.filter { it.label.lowercase().contains(q) }
+    }
+    matching.sortedWith(
+      compareByDescending<InstalledApp> { it.packageName in allowedSet }
+    )
+  }
+
+  Column(modifier = Modifier.fillMaxSize()) {
+    Text(
+      text = "${uiState.allowedApps.size} visibles · ${uiState.prohibitedCount} prohibidas",
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.primary
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+      text = "Solo aparecerán las que marques como visibles. El resto quedará prohibido.",
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    OutlinedTextField(
+      value = query,
+      onValueChange = { updated ->
+        if (updated != query) onKeystrokeSound()
+        query = updated
+      },
+      placeholder = {
+        Text(
+          text = "Buscar aplicación…",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      },
+      singleLine = true,
+      shape = RoundedCornerShape(14.dp),
+      colors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+      ),
+      modifier = Modifier.fillMaxWidth()
+    )
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    LazyColumn(modifier = Modifier.weight(1f)) {
+      items(
+        items = filteredApps,
+        key = { it.packageName }
+      ) { app ->
+        val isAllowed = app.packageName in allowedSet
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onToggleAllowedApp(app.packageName) }
+            .padding(vertical = 13.dp, horizontal = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = app.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (isAllowed) {
+              MaterialTheme.colorScheme.onBackground
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.weight(1f)
+          )
+
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (isAllowed) {
+              MaterialTheme.colorScheme.primary
+            } else {
+              MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+            },
+            border = if (isAllowed) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+          ) {
+            Text(
+              text = if (isAllowed) "Visible" else "Prohibida",
+              style = MaterialTheme.typography.labelMedium,
+              color = if (isAllowed) {
+                MaterialTheme.colorScheme.onPrimary
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+            )
+          }
+        }
+        HorizontalDivider(
+          thickness = 0.5.dp,
+          color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ProtectionTab(
+  uiState: CalmaUiState,
+  onToggleAppBlocker: (Boolean) -> Unit,
+  onToggleCallFilter: (Boolean) -> Unit,
+  onToggleHideBlockedCallLog: (Boolean) -> Unit,
+  onRequestDefaultLauncher: () -> Unit,
+  onOpenAccessibilitySettings: () -> Unit,
+  onOpenAppDetailsSettings: () -> Unit,
+  onRequestCallProtection: () -> Unit
+) {
+  val settings = uiState.settings
+  val status = uiState.protectionStatus
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(14.dp)
+  ) {
+    ZenCard {
+      StatusHeader(
+        title = "Solo teléfonos guardados",
+        isActive = status.isCallProtectionReady && settings.callFilterEnabled,
+        activeText = "Protegido",
+        inactiveText = if (!status.isCallProtectionReady) "Falta permiso" else "En pausa"
+      )
+
+      Text(
+        text = "Solo sonarán las llamadas de personas guardadas en tus contactos. Cualquier número de fuera u oculto se silencia al instante sin molestarte.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      if (!status.isCallProtectionReady) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = if (status.hasContactsPermission) "✓ 1. Permiso de contactos concedido" else "○ 1. Falta permiso de contactos",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (status.hasContactsPermission) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Text(
+            text = if (status.isCallScreeningActive) "✓ 2. Filtro de llamadas Android activo" else "○ 2. Falta activar filtro de llamadas",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (status.isCallScreeningActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+        val actionLabel = when {
+          !status.hasContactsPermission -> "Permitir contactos y activar filtro"
+          else -> "Activar filtro de llamadas en Android"
+        }
+        Button(
+          onClick = onRequestCallProtection,
+          shape = RoundedCornerShape(12.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(actionLabel, style = MaterialTheme.typography.labelLarge)
+        }
+      }
+
+      ZenSwitchRow(
+        label = "Silenciar todo número externo",
+        checked = settings.callFilterEnabled,
+        onCheckedChange = onToggleCallFilter
+      )
+
+      ZenSwitchRow(
+        label = "Ocultar bloqueadas del historial",
+        checked = settings.hideBlockedFromCallLog,
+        onCheckedChange = onToggleHideBlockedCallLog
+      )
+
+      if (settings.blockedCallsToday > 0) {
+        Text(
+          text = "Llamadas externas silenciadas hoy: ${settings.blockedCallsToday}",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary
+        )
+      }
+    }
+
+    ZenCard {
+      StatusHeader(
+        title = "Bloqueo real de apps prohibidas",
+        isActive = status.isAccessibilityEnabled && settings.appBlockerEnabled,
+        activeText = "Activo",
+        inactiveText = if (!status.isAccessibilityEnabled) "Activar servicio" else "En pausa"
+      )
+
+      Text(
+        text = "Aunque una app prohibida intente abrirse desde una notificación o enlace, Calma la frena y te devuelve a una pausa de respiración.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      if (!status.isAccessibilityEnabled) {
+        Button(
+          onClick = onOpenAccessibilitySettings,
+          shape = RoundedCornerShape(12.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text("Abrir Accesibilidad · Activar Calma", style = MaterialTheme.typography.labelLarge)
+        }
+        OutlinedButton(
+          onClick = onOpenAppDetailsSettings,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "Info de Calma (si sale «restringido» en Android 13+)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+
+      ZenSwitchRow(
+        label = "Escudo de enfoque encendido",
+        checked = settings.appBlockerEnabled,
+        onCheckedChange = onToggleAppBlocker
+      )
+
+      if (settings.blockedAppsToday > 0) {
+        Text(
+          text = "Distracciones frenadas hoy: ${settings.blockedAppsToday}",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary
+        )
+      }
+    }
+
+    ZenCard {
+      StatusHeader(
+        title = "Launcher principal",
+        isActive = status.isDefaultLauncher,
+        activeText = "Predeterminado",
+        inactiveText = "Sin configurar"
+      )
+
+      Text(
+        text = "Pon Calma como pantalla de inicio fija para vivir siempre en un teléfono silencioso y sin ruido.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      if (!status.isDefaultLauncher) {
+        OutlinedButton(
+          onClick = onRequestDefaultLauncher,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "Elegir Calma como inicio",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+  }
+}
+
+@Composable
+private fun AmbienceTab(
+  uiState: CalmaUiState,
+  onChangeTheme: (ZenThemeMode) -> Unit,
+  onChangeBackgroundMotion: (ZenBackgroundMotion) -> Unit,
+  onToggleCalmTouchSounds: (Boolean) -> Unit,
+  onChangeAmbientSound: (ZenAmbientSound) -> Unit,
+  onChangeAmbientVolume: (Float) -> Unit,
+  onChangeIntention: (String) -> Unit,
+  onToggleDailyWinnerQuotes: (Boolean) -> Unit,
+  onToggleHoldToOpenSettings: (Boolean) -> Unit,
+  onToggleQuietStats: (Boolean) -> Unit,
+  onPlaySampleSound: () -> Unit,
+  onCheckForUpdates: () -> Unit,
+  onDownloadAndInstallUpdate: () -> Unit,
+  onPreviewZenShield: () -> Unit
+) {
+  val settings = uiState.settings
+  var intentionDraft by remember(settings.calmIntention) { mutableStateOf(settings.calmIntention) }
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(14.dp)
+  ) {
+    // Fondo zen en movimiento
+    ZenCard {
+      Text(
+        text = "Fondo zen en movimiento",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground
+      )
+      Text(
+        text = "Animación muy lenta y sutil. Con Ondas, tocar el fondo crea agua en calma.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        val motions = listOf(
+          ZenBackgroundMotion.WATER_RIPPLES to "Ondas",
+          ZenBackgroundMotion.SOFT_MIST to "Niebla",
+          ZenBackgroundMotion.GENTLE_RAIN to "Lluvia",
+          ZenBackgroundMotion.STILL to "Liso"
+        )
+        motions.forEach { (motion, label) ->
+          ZenChoicePill(
+            label = label,
+            selected = settings.backgroundMotion == motion,
+            onClick = { onChangeBackgroundMotion(motion) },
+            modifier = Modifier.weight(1f)
+          )
+        }
+      }
+    }
+
+    // Sonidos calmados y sonido ambiente
+    ZenCard {
+      Text(
+        text = "Sonidos calmados",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground
+      )
+
+      ZenSwitchRow(
+        label = "Sonido suave al tocar y escribir",
+        subtitle = "Toque cálido de bambú al teclear y gota de agua al tocar",
+        checked = settings.calmTouchSoundsEnabled,
+        onCheckedChange = onToggleCalmTouchSounds
+      )
+
+      if (settings.calmTouchSoundsEnabled) {
+        OutlinedButton(
+          onClick = onPlaySampleSound,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "Escuchar sonido de gota zen",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
+      }
+
+      HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+
+      Text(
+        text = "Sonido ambiente en inicio",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onBackground
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        val sounds = listOf(
+          ZenAmbientSound.OFF to "Silencio",
+          ZenAmbientSound.SOFT_RAIN to "Lluvia",
+          ZenAmbientSound.ZEN_BREEZE to "Brisa",
+          ZenAmbientSound.SOFT_BOWL to "Cuenco"
+        )
+        sounds.forEach { (sound, label) ->
+          ZenChoicePill(
+            label = label,
+            selected = settings.ambientSound == sound,
+            onClick = { onChangeAmbientSound(sound) },
+            modifier = Modifier.weight(1f)
+          )
+        }
+      }
+
+      if (settings.ambientSound != ZenAmbientSound.OFF) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Text(
+              text = "Volumen ambiente",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+              text = "${(settings.ambientVolume * 100).toInt()}%",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.primary
+            )
+          }
+          Slider(
+            value = settings.ambientVolume,
+            onValueChange = onChangeAmbientVolume,
+            valueRange = 0.08f..0.75f,
+            colors = SliderDefaults.colors(
+              thumbColor = MaterialTheme.colorScheme.primary,
+              activeTrackColor = MaterialTheme.colorScheme.primary,
+              inactiveTrackColor = MaterialTheme.colorScheme.outline
+            )
+          )
+        }
+      }
+    }
+
+    // Tema visual
+    ZenCard {
+      Text(
+        text = "Paleta de calma",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        val options = listOf(
+          ZenThemeMode.DARK_ZEN to "Noche Zen",
+          ZenThemeMode.PAPER_ZEN to "Papel Zen",
+          ZenThemeMode.SYSTEM to "Sistema"
+        )
+        options.forEach { (mode, label) ->
+          ZenChoicePill(
+            label = label,
+            selected = settings.themeMode == mode,
+            onClick = { onChangeTheme(mode) },
+            modifier = Modifier.weight(1f)
+          )
+        }
+      }
+    }
+
+    // Frases motivadoras de ganador vs frase fija
+    ZenCard {
+      ZenSwitchRow(
+        label = "Frases diarias de ganador",
+        subtitle = "Más de 60 mensajes de disciplina y esfuerzo (toca la frase para cambiarla)",
+        checked = uiState.tracker.showDailyWinnerQuotes,
+        onCheckedChange = onToggleDailyWinnerQuotes
+      )
+      if (!uiState.tracker.showDailyWinnerQuotes) {
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+        OutlinedTextField(
+          value = intentionDraft,
+          onValueChange = {
+            intentionDraft = it.take(80)
+            onChangeIntention(intentionDraft)
+          },
+          placeholder = {
+            Text(
+              text = "Ej. Respira. Solo lo esencial.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(12.dp),
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+          ),
+          modifier = Modifier.fillMaxWidth()
+        )
+      }
+    }
+
+    // Fricción consciente y simplicidad
+    ZenCard {
+      ZenSwitchRow(
+        label = "Pausa de 4 s al abrir Ajustes",
+        subtitle = "Evita desbloquear apps por impulso",
+        checked = settings.holdToOpenSettings,
+        onCheckedChange = onToggleHoldToOpenSettings
+      )
+      HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+      ZenSwitchRow(
+        label = "Mostrar contador discreto en inicio",
+        subtitle = "Desactívalo para un inicio aún más vacío",
+        checked = settings.showQuietStats,
+        onCheckedChange = onToggleQuietStats
+      )
+    }
+
+    // Actualizaciones OTA desde GitHub Releases
+    val update = uiState.update
+    ZenCard {
+      StatusHeader(
+        title = "Actualizaciones de Calma",
+        isActive = update.availableRelease != null,
+        activeText = update.availableRelease?.versionLabel ?: "",
+        inactiveText = "v${update.currentVersion}"
+      )
+
+      Text(
+        text = "Conectado a GitHub (${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}). Tus hábitos, metas y ajustes se conservan al actualizar.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      if (update.availableRelease != null) {
+        val release = update.availableRelease
+        val sizeText = UpdateVersionLogic.formatFileSizeMb(release.apkSizeBytes)
+        if (release.releaseNotes.isNotBlank()) {
+          Text(
+            text = release.releaseNotes.take(200),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+          )
+        }
+
+        if (update.isDownloading) {
+          LinearProgressIndicator(
+            progress = { update.downloadProgress },
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(6.dp)
+              .clip(RoundedCornerShape(999.dp)),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.outline
+          )
+          Text(
+            text = "Descargando ${release.versionLabel}… ${(update.downloadProgress * 100).toInt()}%",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+          )
+        } else {
+          Button(
+            onClick = onDownloadAndInstallUpdate,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            val btnLabel = if (update.downloadedApkPath != null) {
+              "Instalar ${release.versionLabel} ahora"
+            } else if (sizeText.isNotBlank()) {
+              "Descargar e instalar ${release.versionLabel} ($sizeText)"
+            } else {
+              "Descargar e instalar ${release.versionLabel}"
+            }
+            Text(btnLabel, style = MaterialTheme.typography.labelLarge)
+          }
+        }
+      } else {
+        if (!update.statusMessage.isNullOrBlank()) {
+          Text(
+            text = update.statusMessage,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
+        OutlinedButton(
+          onClick = onCheckForUpdates,
+          enabled = !update.isChecking,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = if (update.isChecking) "Buscando en GitHub…" else "Buscar actualización ahora",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
+      }
+    }
+
+    OutlinedButton(
+      onClick = onPreviewZenShield,
+      shape = RoundedCornerShape(12.dp),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Text(
+        text = "Probar pantalla de pausa zen",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+  }
+}
+
+@Composable
+private fun ZenChoicePill(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Surface(
+    onClick = onClick,
+    modifier = modifier,
+    shape = RoundedCornerShape(10.dp),
+    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
+    border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelMedium,
+      color = if (selected) {
+        MaterialTheme.colorScheme.onPrimary
+      } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+      },
+      modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+      textAlign = TextAlign.Center
+    )
+  }
+}
+
+@Composable
+private fun ZenCard(content: @Composable () -> Unit) {
+  Surface(
+    shape = RoundedCornerShape(18.dp),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+      content()
+    }
+  }
+}
+
+@Composable
+private fun StatusHeader(
+  title: String,
+  isActive: Boolean,
+  activeText: String,
+  inactiveText: String
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.titleMedium,
+      color = MaterialTheme.colorScheme.onBackground,
+      modifier = Modifier.weight(1f)
+    )
+    Surface(
+      shape = RoundedCornerShape(999.dp),
+      color = if (isActive) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+      } else {
+        MaterialTheme.colorScheme.surfaceVariant
+      }
+    ) {
+      Text(
+        text = if (isActive) activeText else inactiveText,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (isActive) {
+          MaterialTheme.colorScheme.primary
+        } else {
+          MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+      )
+    }
+  }
+}
+
+@Composable
+private fun ZenSwitchRow(
+  label: String,
+  subtitle: String? = null,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onBackground
+      )
+      if (subtitle != null) {
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+    }
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      colors = SwitchDefaults.colors(
+        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+        checkedTrackColor = MaterialTheme.colorScheme.primary
+      )
+    )
+  }
+}

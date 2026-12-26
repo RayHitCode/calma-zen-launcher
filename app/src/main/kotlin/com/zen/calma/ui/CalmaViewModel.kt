@@ -1,0 +1,415 @@
+package com.zen.calma.ui
+
+import android.app.Application
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.zen.calma.BuildConfig
+import com.zen.calma.data.AppUpdateManager
+import com.zen.calma.data.FocusTrackerPreferences
+import com.zen.calma.data.InstalledAppsRepository
+import com.zen.calma.data.ProtectionStatusHelper
+import com.zen.calma.data.UpdateCheckOutcome
+import com.zen.calma.data.ZenPreferences
+import com.zen.calma.domain.AvailableRelease
+import com.zen.calma.domain.FocusTrackerState
+import java.io.File
+import com.zen.calma.domain.HabitId
+import com.zen.calma.domain.InstalledApp
+import com.zen.calma.domain.ProtectionStatus
+import com.zen.calma.domain.ZenAmbientSound
+import com.zen.calma.domain.ZenBackgroundMotion
+import com.zen.calma.domain.ZenSettings
+import com.zen.calma.domain.ZenThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class FocusTimerUiState(
+  val selectedMinutes: Int = 45,
+  val totalSeconds: Int = 45 * 60,
+  val remainingSeconds: Int = 45 * 60,
+  val isRunning: Boolean = false,
+  val justCompleted: Boolean = false,
+  val completionEventsCount: Int = 0
+)
+
+data class UpdateUiState(
+  val currentVersion: String = BuildConfig.VERSION_NAME,
+  val isChecking: Boolean = false,
+  val availableRelease: AvailableRelease? = null,
+  val isDownloading: Boolean = false,
+  val downloadProgress: Float = 0f,
+  val downloadedApkPath: String? = null,
+  val statusMessage: String? = null
+)
+
+data class CalmaUiState(
+  val settings: ZenSettings = ZenSettings(),
+  val tracker: FocusTrackerState = FocusTrackerState(),
+  val timer: FocusTimerUiState = FocusTimerUiState(),
+  val update: UpdateUiState = UpdateUiState(),
+  val installedApps: List<InstalledApp> = emptyList(),
+  val allowedApps: List<InstalledApp> = emptyList(),
+  val prohibitedCount: Int = 0,
+  val protectionStatus: ProtectionStatus = ProtectionStatus(),
+  val isLoadingApps: Boolean = true
+)
+
+class CalmaViewModel(application: Application) : AndroidViewModel(application) {
+
+  private val preferences = ZenPreferences.getInstance(application)
+  private val trackerPrefs = FocusTrackerPreferences.getInstance(application)
+  private val appsRepository = InstalledAppsRepository(application)
+  private val updateManager = AppUpdateManager(application)
+
+  private val installedAppsFlow = MutableStateFlow<List<InstalledApp>>(emptyList())
+  private val isLoadingFlow = MutableStateFlow(true)
+  private val protectionStatusFlow = MutableStateFlow(ProtectionStatusHelper.getStatus(application))
+  private val timerFlow = MutableStateFlow(FocusTimerUiState())
+  private val updateFlow = MutableStateFlow(UpdateUiState())
+
+  private var timerJob: Job? = null
+  private var timerEndElapsedMs: Long = 0L
+
+  private data class CoreBundle(
+    val settings: ZenSettings,
+    val tracker: FocusTrackerState,
+    val timer: FocusTimerUiState,
+    val update: UpdateUiState
+  )
+
+  private val coreDataFlow = combine(
+    preferences.settings,
+    trackerPrefs.state,
+    timerFlow,
+    updateFlow
+  ) { settings, tracker, timer, update ->
+    CoreBundle(settings, tracker, timer, update)
+  }
+
+  val uiState: StateFlow<CalmaUiState> = combine(
+    coreDataFlow,
+    installedAppsFlow,
+    protectionStatusFlow,
+    isLoadingFlow
+  ) { core, installed, protection, loading ->
+    val allowed = installed.filter { it.packageName in core.settings.allowedPackages }
+    val prohibited = (installed.size - allowed.size).coerceAtLeast(0)
+    CalmaUiState(
+      settings = core.settings,
+      tracker = core.tracker,
+      timer = core.timer,
+      update = core.update,
+      installedApps = installed,
+      allowedApps = allowed,
+      prohibitedCount = prohibited,
+      protectionStatus = protection,
+      isLoadingApps = loading
+    )
+  }.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = CalmaUiState(
+      settings = preferences.currentSettings(),
+      tracker = trackerPrefs.refreshForToday(),
+      protectionStatus = ProtectionStatusHelper.getStatus(application)
+    )
+  )
+
+  init {
+    refreshApps()
+    if (updateManager.shouldRunSilentAutoCheck()) {
+      checkForUpdates(manual = false)
+    }
+  }
+
+  fun refreshProtectionStatus() {
+    protectionStatusFlow.value = ProtectionStatusHelper.getStatus(getApplication())
+    preferences.currentSettings()
+    trackerPrefs.refreshForToday()
+  }
+
+  fun refreshForToday() {
+    preferences.currentSettings()
+    trackerPrefs.refreshForToday()
+  }
+
+  fun refreshApps() {
+    viewModelScope.launch {
+      val apps = withContext(Dispatchers.IO) {
+        appsRepository.getLaunchableApps()
+      }
+      if (!preferences.currentSettings().hasCompletedInitialSeed && apps.isNotEmpty()) {
+        val defaults = withContext(Dispatchers.IO) {
+          appsRepository.getDefaultEssentialPackages(apps)
+        }
+        preferences.seedInitialAllowedIfNeeded(defaults)
+      }
+      installedAppsFlow.value = apps
+      isLoadingFlow.value = false
+    }
+  }
+
+  fun launchApp(packageName: String) {
+    appsRepository.launchApp(packageName)
+  }
+
+  fun toggleAllowedApp(packageName: String) {
+    preferences.toggleAllowedPackage(packageName)
+  }
+
+  fun setAppBlockerEnabled(enabled: Boolean) {
+    preferences.setAppBlockerEnabled(enabled)
+  }
+
+  fun setCallFilterEnabled(enabled: Boolean) {
+    preferences.setCallFilterEnabled(enabled)
+  }
+
+  fun setHideBlockedFromCallLog(hide: Boolean) {
+    preferences.setHideBlockedFromCallLog(hide)
+  }
+
+  fun setHoldToOpenSettings(enabled: Boolean) {
+    preferences.setHoldToOpenSettings(enabled)
+  }
+
+  fun setCalmIntention(text: String) {
+    preferences.setCalmIntention(text)
+  }
+
+  fun setShowQuietStats(show: Boolean) {
+    preferences.setShowQuietStats(show)
+  }
+
+  fun setThemeMode(mode: ZenThemeMode) {
+    preferences.setThemeMode(mode)
+  }
+
+  fun setBackgroundMotion(motion: ZenBackgroundMotion) {
+    preferences.setBackgroundMotion(motion)
+  }
+
+  fun setCalmTouchSoundsEnabled(enabled: Boolean) {
+    preferences.setCalmTouchSoundsEnabled(enabled)
+  }
+
+  fun setAmbientSound(sound: ZenAmbientSound) {
+    preferences.setAmbientSound(sound)
+  }
+
+  fun setAmbientVolume(volume: Float) {
+    preferences.setAmbientVolume(volume)
+  }
+
+  fun cycleAmbientSound() {
+    val entries = ZenAmbientSound.entries
+    val current = preferences.currentSettings().ambientSound
+    val next = entries[(entries.indexOf(current) + 1) % entries.size]
+    preferences.setAmbientSound(next)
+  }
+
+  // --- Hábitos, Lo Único y Frases de Ganador ---
+
+  fun toggleHabit(habit: HabitId): Boolean = trackerPrefs.toggleHabit(habit)
+
+  fun incrementWater(): Int = trackerPrefs.incrementWaterGlass()
+
+  fun decrementWater(): Int = trackerPrefs.decrementWaterGlass()
+
+  fun setWaterGoal(goal: Int) = trackerPrefs.setWaterGoal(goal)
+
+  fun setBigOneThing(text: String) = trackerPrefs.setBigOneThing(text)
+
+  fun setDailyOneThing(text: String) = trackerPrefs.setDailyOneThing(text)
+
+  fun toggleDailyOneThingDone(): Boolean = trackerPrefs.toggleDailyOneThingDone()
+
+  fun markDailyOneThingDoneIfPending() {
+    if (!trackerPrefs.refreshForToday().dailyOneThingDone) {
+      trackerPrefs.toggleDailyOneThingDone()
+    }
+  }
+
+  fun toggleWeeklyMilestone(id: String): Boolean = trackerPrefs.toggleWeeklyMilestone(id)
+
+  fun updateWeeklyMilestoneTitle(id: String, title: String) =
+    trackerPrefs.updateWeeklyMilestoneTitle(id, title)
+
+  fun addWeeklyMilestone() = trackerPrefs.addWeeklyMilestone()
+
+  fun removeWeeklyMilestone(id: String) = trackerPrefs.removeWeeklyMilestone(id)
+
+  fun startFreshWeek() = trackerPrefs.startFreshWeek()
+
+  fun nextWinnerQuote() = trackerPrefs.nextWinnerQuote()
+
+  fun setShowDailyWinnerQuotes(enabled: Boolean) = trackerPrefs.setShowDailyWinnerQuotes(enabled)
+
+  // --- Bloque de Enfoque (Temporizador Gary Keller sin deriva) ---
+
+  fun selectFocusDuration(minutes: Int) {
+    val safeMins = minutes.coerceIn(5, 180)
+    timerJob?.cancel()
+    val secs = safeMins * 60
+    timerFlow.value = timerFlow.value.copy(
+      selectedMinutes = safeMins,
+      totalSeconds = secs,
+      remainingSeconds = secs,
+      isRunning = false,
+      justCompleted = false
+    )
+  }
+
+  fun toggleFocusTimer() {
+    val cur = timerFlow.value
+    if (cur.isRunning) {
+      pauseFocusTimer()
+    } else {
+      startFocusTimer()
+    }
+  }
+
+  fun resetFocusTimer() {
+    timerJob?.cancel()
+    val secs = timerFlow.value.selectedMinutes * 60
+    timerFlow.value = timerFlow.value.copy(
+      totalSeconds = secs,
+      remainingSeconds = secs,
+      isRunning = false,
+      justCompleted = false
+    )
+  }
+
+  fun dismissTimerCompletion() {
+    resetFocusTimer()
+  }
+
+  private fun startFocusTimer() {
+    val cur = timerFlow.value
+    val startRemaining = if (cur.remainingSeconds <= 0) cur.totalSeconds else cur.remainingSeconds
+    timerEndElapsedMs = SystemClock.elapsedRealtime() + startRemaining * 1000L
+    timerFlow.value = cur.copy(
+      remainingSeconds = startRemaining,
+      isRunning = true,
+      justCompleted = false
+    )
+
+    timerJob?.cancel()
+    timerJob = viewModelScope.launch {
+      while (isActive) {
+        val msLeft = timerEndElapsedMs - SystemClock.elapsedRealtime()
+        val secsLeft = ((msLeft + 999L) / 1000L).toInt().coerceAtLeast(0)
+        if (secsLeft <= 0) {
+          trackerPrefs.addFocusedMinutes(timerFlow.value.selectedMinutes)
+          timerFlow.value = timerFlow.value.copy(
+            remainingSeconds = 0,
+            isRunning = false,
+            justCompleted = true,
+            completionEventsCount = timerFlow.value.completionEventsCount + 1
+          )
+          break
+        } else if (secsLeft != timerFlow.value.remainingSeconds) {
+          timerFlow.value = timerFlow.value.copy(remainingSeconds = secsLeft)
+        }
+        delay(250L)
+      }
+    }
+  }
+
+  private fun pauseFocusTimer() {
+    timerJob?.cancel()
+    val msLeft = (timerEndElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+    val secsLeft = ((msLeft + 999L) / 1000L).toInt().coerceAtMost(timerFlow.value.totalSeconds)
+    timerFlow.value = timerFlow.value.copy(
+      remainingSeconds = secsLeft,
+      isRunning = false
+    )
+  }
+
+  // --- Actualizador OTA vía GitHub Releases ---
+
+  fun checkForUpdates(manual: Boolean) {
+    if (updateFlow.value.isChecking || updateFlow.value.isDownloading) return
+    updateFlow.value = updateFlow.value.copy(
+      isChecking = true,
+      statusMessage = if (manual) "Comprobando GitHub Releases…" else updateFlow.value.statusMessage
+    )
+
+    viewModelScope.launch {
+      val outcome = withContext(Dispatchers.IO) {
+        updateManager.checkLatestRelease()
+      }
+      updateFlow.value = when (outcome) {
+        is UpdateCheckOutcome.UpdateFound -> updateFlow.value.copy(
+          isChecking = false,
+          availableRelease = outcome.release,
+          statusMessage = "Nueva versión ${outcome.release.versionLabel} disponible"
+        )
+
+        UpdateCheckOutcome.UpToDate -> updateFlow.value.copy(
+          isChecking = false,
+          availableRelease = null,
+          statusMessage = if (manual) "Calma está al día (v${BuildConfig.VERSION_NAME})" else null
+        )
+
+        is UpdateCheckOutcome.Error -> updateFlow.value.copy(
+          isChecking = false,
+          statusMessage = if (manual) outcome.message else null
+        )
+      }
+    }
+  }
+
+  fun downloadUpdate(onReadyToInstall: (File) -> Unit) {
+    val release = updateFlow.value.availableRelease ?: return
+    if (updateFlow.value.isDownloading) return
+
+    val existingPath = updateFlow.value.downloadedApkPath
+    if (existingPath != null) {
+      val existing = File(existingPath)
+      if (existing.exists() && existing.length() > 100_000L) {
+        onReadyToInstall(existing)
+        return
+      }
+    }
+
+    updateFlow.value = updateFlow.value.copy(
+      isDownloading = true,
+      downloadProgress = 0f,
+      statusMessage = "Descargando ${release.versionLabel}…"
+    )
+
+    viewModelScope.launch {
+      val result = withContext(Dispatchers.IO) {
+        updateManager.downloadApk(release) { progress ->
+          updateFlow.value = updateFlow.value.copy(downloadProgress = progress)
+        }
+      }
+      result.onSuccess { apkFile ->
+        updateFlow.value = updateFlow.value.copy(
+          isDownloading = false,
+          downloadProgress = 1f,
+          downloadedApkPath = apkFile.absolutePath,
+          statusMessage = "Descarga lista para instalar"
+        )
+        onReadyToInstall(apkFile)
+      }.onFailure { err ->
+        updateFlow.value = updateFlow.value.copy(
+          isDownloading = false,
+          downloadProgress = 0f,
+          statusMessage = err.message ?: "No se pudo descargar la actualización."
+        )
+      }
+    }
+  }
+}

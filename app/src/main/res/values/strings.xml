@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Calma</string>
+    <string name="accessibility_service_label">Calma · Escudo de Enfoque</string>
+    <string name="accessibility_service_description">Detecta cuándo intentas abrir una app fuera de tu lista permitida y te devuelve suavemente a Calma. No lee el contenido de tu pantalla ni envía datos fuera del dispositivo.</string>
+</resources>
