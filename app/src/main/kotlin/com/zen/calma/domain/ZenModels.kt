@@ -36,6 +36,7 @@ data class ZenSettings(
   val zenDndEnabled: Boolean = false,
   val hideAllInDndLockscreen: Boolean = false,
   val dynamicLockscreenWallpaper: Boolean = false,
+  val lockscreenQuoteCardEnabled: Boolean = false,
   val callFilterEnabled: Boolean = true,
   val hideBlockedFromCallLog: Boolean = false,
   val holdToOpenSettings: Boolean = true,

@@ -16,6 +16,12 @@
     <!-- Permite aplicar el fondo zen minimalista a tu pantalla de bloqueo e inicio en 1 toque -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
+    <!-- Permite mostrar la tarjeta interactiva de Frase del día en la pantalla de bloqueo (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Restaura la tarjeta de frase en bloqueo tras reiniciar el móvil -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Necesario únicamente para comprobar y descargar actualizaciones desde tu GitHub Releases -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -98,6 +104,18 @@
                 <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
         </service>
+
+        <!-- Receptor para cambiar de frase o marcar el dominó directamente desde la pantalla de bloqueo -->
+        <receiver
+            android:name=".service.LockscreenQuoteReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.zen.calma.ACTION_NEXT_LOCKSCREEN_QUOTE" />
+                <action android:name="com.zen.calma.ACTION_COMPLETE_LOCKSCREEN_DOMINO" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Proveedor seguro para instalar el APK descargado desde GitHub Releases -->
         <provider

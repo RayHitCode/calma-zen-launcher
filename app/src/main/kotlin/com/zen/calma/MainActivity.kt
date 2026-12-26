@@ -5,7 +5,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -31,6 +33,7 @@ import com.zen.calma.data.AppUpdateManager
 import com.zen.calma.data.ContactsLookupHelper
 import com.zen.calma.data.ProtectionStatusHelper
 import com.zen.calma.data.ZenDndHelper
+import com.zen.calma.data.ZenLockscreenQuoteNotifier
 import com.zen.calma.domain.HabitType
 import com.zen.calma.service.ZenAppBlockerService
 import com.zen.calma.shield.ZenShieldActivity
@@ -59,6 +62,7 @@ class MainActivity : ComponentActivity() {
   private lateinit var updateManager: AppUpdateManager
   private val ambientPlayer = ZenAmbientAudioPlayer()
   private var pendingInstallApk: File? = null
+  private var pendingEnableLockscreenQuoteCard: Boolean = false
 
   private var destination by mutableStateOf(CalmaDestination.HOME)
   private var initializedStartDestination by mutableStateOf(false)
@@ -77,6 +81,25 @@ class MainActivity : ComponentActivity() {
   ) {
     viewModel.refreshProtectionStatus()
     launchCallScreeningRoleIfNeeded()
+  }
+
+  private val postNotificationsPermissionLauncher = registerForActivityResult(
+    ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    if (granted) {
+      pendingEnableLockscreenQuoteCard = false
+      viewModel.setLockscreenQuoteCardEnabled(true)
+    } else {
+      val permanentlyDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+      if (permanentlyDenied) {
+        pendingEnableLockscreenQuoteCard = true
+        openAppNotificationSettings()
+      } else {
+        pendingEnableLockscreenQuoteCard = false
+        viewModel.setLockscreenQuoteCardEnabled(false)
+      }
+    }
   }
 
   private val packageChangeReceiver = object : BroadcastReceiver() {
@@ -376,6 +399,7 @@ class MainActivity : ComponentActivity() {
                 onToggleZenDnd = { enabled -> viewModel.setZenDndEnabled(enabled) },
                 onToggleHideAllInDndLockscreen = { hide -> viewModel.setHideAllInDndLockscreen(hide) },
                 onToggleDynamicLockscreenWallpaper = { enabled -> viewModel.setDynamicLockscreenWallpaper(enabled) },
+                onToggleLockscreenQuoteCard = { enabled -> handleToggleLockscreenQuoteCard(enabled) },
                 onToggleCallFilter = { enabled -> viewModel.setCallFilterEnabled(enabled) },
                 onToggleHideBlockedCallLog = { hide -> viewModel.setHideBlockedFromCallLog(hide) },
                 onToggleHoldToOpenSettings = { enabled -> viewModel.setHoldToOpenSettings(enabled) },
@@ -426,6 +450,10 @@ class MainActivity : ComponentActivity() {
   override fun onResume() {
     super.onResume()
     isActivityResumed = true
+    if (pendingEnableLockscreenQuoteCard && ZenLockscreenQuoteNotifier.hasPostNotificationsPermission(this)) {
+      pendingEnableLockscreenQuoteCard = false
+      viewModel.setLockscreenQuoteCardEnabled(true)
+    }
     viewModel.refreshProtectionStatus()
     viewModel.startMediaObserver()
     val pending = pendingInstallApk
@@ -506,6 +534,29 @@ class MainActivity : ComponentActivity() {
   private fun openAppDetailsSettings() {
     runCatching {
       startActivity(ProtectionStatusHelper.createAppDetailsSettingsIntent(this))
+    }
+  }
+
+  private fun openAppNotificationSettings() {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+      putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    }
+    runCatching { startActivity(intent) }
+      .onFailure { openAppDetailsSettings() }
+  }
+
+  private fun handleToggleLockscreenQuoteCard(enabled: Boolean) {
+    if (!enabled) {
+      pendingEnableLockscreenQuoteCard = false
+      viewModel.setLockscreenQuoteCardEnabled(false)
+      return
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      !ZenLockscreenQuoteNotifier.hasPostNotificationsPermission(this)
+    ) {
+      postNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+      viewModel.setLockscreenQuoteCardEnabled(true)
     }
   }
 

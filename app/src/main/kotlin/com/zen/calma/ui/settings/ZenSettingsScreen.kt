@@ -74,6 +74,7 @@ fun ZenSettingsScreen(
   onToggleZenDnd: (Boolean) -> Unit,
   onToggleHideAllInDndLockscreen: (Boolean) -> Unit,
   onToggleDynamicLockscreenWallpaper: (Boolean) -> Unit,
+  onToggleLockscreenQuoteCard: (Boolean) -> Unit,
   onToggleCallFilter: (Boolean) -> Unit,
   onToggleHideBlockedCallLog: (Boolean) -> Unit,
   onToggleHoldToOpenSettings: (Boolean) -> Unit,
@@ -322,6 +323,10 @@ fun ZenSettingsScreen(
             onPlayWaterDrop()
             onToggleDynamicLockscreenWallpaper(it)
           },
+          onToggleLockscreenQuoteCard = {
+            onPlayWaterDrop()
+            onToggleLockscreenQuoteCard(it)
+          },
           onToggleCallFilter = {
             onPlayBambooTap()
             onToggleCallFilter(it)
@@ -514,6 +519,7 @@ private fun ProtectionTab(
   onToggleZenDnd: (Boolean) -> Unit,
   onToggleHideAllInDndLockscreen: (Boolean) -> Unit,
   onToggleDynamicLockscreenWallpaper: (Boolean) -> Unit,
+  onToggleLockscreenQuoteCard: (Boolean) -> Unit,
   onToggleCallFilter: (Boolean) -> Unit,
   onToggleHideBlockedCallLog: (Boolean) -> Unit,
   onRequestDefaultLauncher: () -> Unit,
@@ -682,6 +688,13 @@ private fun ProtectionTab(
         subtitle = "Actualiza el fondo de bloqueo con tu Frase del día, Lo Único y hábitos",
         checked = settings.dynamicLockscreenWallpaper,
         onCheckedChange = onToggleDynamicLockscreenWallpaper
+      )
+
+      ZenSwitchRow(
+        label = "Tarjeta interactiva en bloqueo (↻ Otra frase)",
+        subtitle = "Cambia la frase o marca tu dominó desde la pantalla de bloqueo sin desbloquear",
+        checked = settings.lockscreenQuoteCardEnabled,
+        onCheckedChange = onToggleLockscreenQuoteCard
       )
 
       OutlinedButton(

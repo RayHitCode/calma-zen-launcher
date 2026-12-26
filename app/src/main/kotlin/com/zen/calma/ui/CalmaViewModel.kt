@@ -11,6 +11,7 @@ import com.zen.calma.data.InstalledAppsRepository
 import com.zen.calma.data.ProtectionStatusHelper
 import com.zen.calma.data.UpdateCheckOutcome
 import com.zen.calma.data.ZenDndHelper
+import com.zen.calma.data.ZenLockscreenQuoteNotifier
 import com.zen.calma.data.ZenMediaController
 import com.zen.calma.data.ZenMediaState
 import com.zen.calma.data.ZenPreferences
@@ -139,6 +140,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     refreshApps()
+    ZenLockscreenQuoteNotifier.sync(getApplication())
     if (updateManager.shouldRunSilentAutoCheck()) {
       checkForUpdates(manual = false)
     }
@@ -168,6 +170,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     val settings = preferences.currentSettings()
     trackerPrefs.refreshForToday()
     mediaController.refreshActiveSession()
+    ZenLockscreenQuoteNotifier.sync(getApplication())
     if (settings.zenDndEnabled && ZenDndHelper.hasDndAccess(getApplication())) {
       ZenDndHelper.applyZenSilence(
         context = getApplication(),
@@ -180,6 +183,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
   fun refreshForToday() {
     preferences.currentSettings()
     trackerPrefs.refreshForToday()
+    ZenLockscreenQuoteNotifier.sync(getApplication())
     scheduleDynamicLockscreenRefresh()
   }
 
@@ -263,6 +267,11 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun setLockscreenQuoteCardEnabled(enabled: Boolean) {
+    preferences.setLockscreenQuoteCardEnabled(enabled)
+    ZenLockscreenQuoteNotifier.sync(getApplication())
+  }
+
   fun applyZenWallpaper(onDone: (Boolean) -> Unit) {
     val settings = preferences.currentSettings()
     val tracker = trackerPrefs.refreshForToday()
@@ -311,6 +320,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setCalmIntention(text: String) {
     preferences.setCalmIntention(text)
+    ZenLockscreenQuoteNotifier.sync(getApplication())
   }
 
   fun setShowQuietStats(show: Boolean) {
@@ -400,11 +410,13 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setDailyOneThing(text: String) {
     trackerPrefs.setDailyOneThing(text)
+    ZenLockscreenQuoteNotifier.sync(getApplication())
     scheduleDynamicLockscreenRefresh()
   }
 
   fun toggleDailyOneThingDone(): Boolean {
     val done = trackerPrefs.toggleDailyOneThingDone()
+    ZenLockscreenQuoteNotifier.sync(getApplication())
     scheduleDynamicLockscreenRefresh()
     return done
   }
@@ -412,6 +424,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
   fun markDailyOneThingDoneIfPending() {
     if (!trackerPrefs.refreshForToday().dailyOneThingDone) {
       trackerPrefs.toggleDailyOneThingDone()
+      ZenLockscreenQuoteNotifier.sync(getApplication())
       scheduleDynamicLockscreenRefresh()
     }
   }
@@ -429,11 +442,13 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   fun nextWinnerQuote() {
     trackerPrefs.nextWinnerQuote()
+    ZenLockscreenQuoteNotifier.sync(getApplication())
     scheduleDynamicLockscreenRefresh()
   }
 
   fun setShowDailyWinnerQuotes(enabled: Boolean) {
     trackerPrefs.setShowDailyWinnerQuotes(enabled)
+    ZenLockscreenQuoteNotifier.sync(getApplication())
     scheduleDynamicLockscreenRefresh()
   }
 

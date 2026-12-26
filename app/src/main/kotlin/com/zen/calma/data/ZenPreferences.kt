@@ -88,6 +88,11 @@ class ZenPreferences private constructor(context: Context) {
     _settings.value = loadSettings()
   }
 
+  fun setLockscreenQuoteCardEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_LOCKSCREEN_QUOTE_CARD, enabled).apply()
+    _settings.value = loadSettings()
+  }
+
   fun setAppBlockerEnabled(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_APP_BLOCKER_ENABLED, enabled).apply()
     _settings.value = loadSettings()
@@ -226,6 +231,7 @@ class ZenPreferences private constructor(context: Context) {
       zenDndEnabled = prefs.getBoolean(KEY_ZEN_DND_ENABLED, false),
       hideAllInDndLockscreen = prefs.getBoolean(KEY_HIDE_ALL_IN_DND_LOCKSCREEN, false),
       dynamicLockscreenWallpaper = prefs.getBoolean(KEY_DYNAMIC_LOCKSCREEN_WALLPAPER, false),
+      lockscreenQuoteCardEnabled = prefs.getBoolean(KEY_LOCKSCREEN_QUOTE_CARD, false),
       callFilterEnabled = prefs.getBoolean(KEY_CALL_FILTER_ENABLED, true),
       hideBlockedFromCallLog = prefs.getBoolean(KEY_HIDE_BLOCKED_CALL_LOG, false),
       holdToOpenSettings = prefs.getBoolean(KEY_HOLD_TO_OPEN_SETTINGS, true),
@@ -260,6 +266,7 @@ class ZenPreferences private constructor(context: Context) {
     private const val KEY_ZEN_DND_ENABLED = "zen_dnd_enabled"
     private const val KEY_HIDE_ALL_IN_DND_LOCKSCREEN = "hide_all_in_dnd_lockscreen"
     private const val KEY_DYNAMIC_LOCKSCREEN_WALLPAPER = "dynamic_lockscreen_wallpaper"
+    private const val KEY_LOCKSCREEN_QUOTE_CARD = "lockscreen_quote_card"
     private const val KEY_CALL_FILTER_ENABLED = "call_filter_enabled"
     private const val KEY_HIDE_BLOCKED_CALL_LOG = "hide_blocked_call_log"
     private const val KEY_HOLD_TO_OPEN_SETTINGS = "hold_to_open_settings"
