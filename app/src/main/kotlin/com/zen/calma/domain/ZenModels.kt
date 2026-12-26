@@ -27,10 +27,15 @@ data class InstalledApp(
 
 data class ZenSettings(
   val allowedPackages: Set<String> = emptySet(),
+  val notificationAllowedPackages: Set<String> = emptySet(),
+  val hasCustomNotificationApps: Boolean = false,
+  val allowMediaNotifications: Boolean = true,
   val appBlockerEnabled: Boolean = true,
   val notificationBlockerEnabled: Boolean = true,
   val blockNotificationShade: Boolean = false,
   val zenDndEnabled: Boolean = false,
+  val hideAllInDndLockscreen: Boolean = false,
+  val dynamicLockscreenWallpaper: Boolean = false,
   val callFilterEnabled: Boolean = true,
   val hideBlockedFromCallLog: Boolean = false,
   val holdToOpenSettings: Boolean = true,
@@ -46,7 +51,14 @@ data class ZenSettings(
   val blockedCallsToday: Int = 0,
   val hasCompletedInitialSeed: Boolean = false,
   val hasCompletedOnboarding: Boolean = false
-)
+) {
+  /**
+   * Si el usuario eligió una lista específica para notificaciones/bloqueo la usa;
+   * si no, hereda automáticamente las apps visibles de su pantalla de inicio.
+   */
+  val effectiveNotificationAllowedPackages: Set<String>
+    get() = if (hasCustomNotificationApps) notificationAllowedPackages else allowedPackages
+}
 
 data class ProtectionStatus(
   val isDefaultLauncher: Boolean = false,

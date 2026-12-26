@@ -1,5 +1,11 @@
 package com.zen.calma.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,11 +65,15 @@ fun ZenSettingsScreen(
   initialTab: Int = 0,
   onBack: () -> Unit,
   onToggleAllowedApp: (String) -> Unit,
+  onToggleNotificationAllowedApp: (String) -> Unit,
+  onToggleAllowMediaNotifications: (Boolean) -> Unit,
   onToggleAppBlocker: (Boolean) -> Unit,
   onToggleNotificationBlocker: (Boolean) -> Unit,
   onToggleBlockNotificationShade: (Boolean) -> Unit,
   onSweepNotificationsNow: () -> Unit,
   onToggleZenDnd: (Boolean) -> Unit,
+  onToggleHideAllInDndLockscreen: (Boolean) -> Unit,
+  onToggleDynamicLockscreenWallpaper: (Boolean) -> Unit,
   onToggleCallFilter: (Boolean) -> Unit,
   onToggleHideBlockedCallLog: (Boolean) -> Unit,
   onToggleHoldToOpenSettings: (Boolean) -> Unit,
@@ -102,7 +112,8 @@ fun ZenSettingsScreen(
         .navigationBarsPadding()
         .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
-      // Cabecera limpia
+      // Cabecera limpia con botón SIEMPRE VISIBLE para buscar actualizaciones
+      val update = uiState.update
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -123,7 +134,100 @@ fun ZenSettingsScreen(
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onBackground
         )
-        Spacer(modifier = Modifier.padding(horizontal = 28.dp))
+        Surface(
+          onClick = {
+            if (update.availableRelease != null && !update.isDownloading) {
+              onDownloadAndInstallUpdate()
+            } else if (!update.isChecking && !update.isDownloading) {
+              onCheckForUpdates()
+            }
+          },
+          shape = RoundedCornerShape(999.dp),
+          color = if (update.availableRelease != null) {
+            MaterialTheme.colorScheme.primary
+          } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+          },
+          border = if (update.availableRelease != null) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+          Text(
+            text = when {
+              update.isDownloading -> "${(update.downloadProgress * 100).toInt()}%"
+              update.availableRelease != null -> "↑ ${update.availableRelease.versionLabel}"
+              update.isChecking -> "Buscando…"
+              else -> "↻ Actualizar"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = if (update.availableRelease != null) {
+              MaterialTheme.colorScheme.onPrimary
+            } else {
+              MaterialTheme.colorScheme.primary
+            },
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+          )
+        }
+      }
+
+      // Banner suave de estado de actualización visible desde cualquier pestaña
+      AnimatedVisibility(
+        visible = update.isDownloading || update.availableRelease != null || !update.statusMessage.isNullOrBlank(),
+        enter = fadeIn(tween(260)) + expandVertically(tween(280)),
+        exit = fadeOut(tween(200)) + shrinkVertically(tween(220))
+      ) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+          border = BorderStroke(
+            1.dp,
+            if (update.availableRelease != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outline
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = update.statusMessage
+                  ?: update.availableRelease?.let { "Nueva versión ${it.versionLabel} disponible" }
+                  ?: "v${update.currentVersion}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f)
+              )
+              if (update.availableRelease != null && !update.isDownloading) {
+                Text(
+                  text = if (update.downloadedApkPath != null) "Instalar →" else "Descargar →",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onBackground,
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onDownloadAndInstallUpdate() }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
+            if (update.isDownloading) {
+              LinearProgressIndicator(
+                progress = { update.downloadProgress },
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(5.dp)
+                  .clip(RoundedCornerShape(999.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.outline
+              )
+            }
+          }
+        }
       }
 
       Spacer(modifier = Modifier.height(10.dp))
@@ -190,6 +294,14 @@ fun ZenSettingsScreen(
             onPlayBambooTap()
             onToggleNotificationBlocker(it)
           },
+          onToggleNotificationAllowedApp = { pkg ->
+            onPlayBambooTap()
+            onToggleNotificationAllowedApp(pkg)
+          },
+          onToggleAllowMediaNotifications = {
+            onPlayBambooTap()
+            onToggleAllowMediaNotifications(it)
+          },
           onToggleBlockNotificationShade = {
             onPlayBambooTap()
             onToggleBlockNotificationShade(it)
@@ -201,6 +313,14 @@ fun ZenSettingsScreen(
           onToggleZenDnd = {
             onPlayBambooTap()
             onToggleZenDnd(it)
+          },
+          onToggleHideAllInDndLockscreen = {
+            onPlayBambooTap()
+            onToggleHideAllInDndLockscreen(it)
+          },
+          onToggleDynamicLockscreenWallpaper = {
+            onPlayWaterDrop()
+            onToggleDynamicLockscreenWallpaper(it)
           },
           onToggleCallFilter = {
             onPlayBambooTap()
@@ -387,9 +507,13 @@ private fun ProtectionTab(
   uiState: CalmaUiState,
   onToggleAppBlocker: (Boolean) -> Unit,
   onToggleNotificationBlocker: (Boolean) -> Unit,
+  onToggleNotificationAllowedApp: (String) -> Unit,
+  onToggleAllowMediaNotifications: (Boolean) -> Unit,
   onToggleBlockNotificationShade: (Boolean) -> Unit,
   onSweepNotificationsNow: () -> Unit,
   onToggleZenDnd: (Boolean) -> Unit,
+  onToggleHideAllInDndLockscreen: (Boolean) -> Unit,
+  onToggleDynamicLockscreenWallpaper: (Boolean) -> Unit,
   onToggleCallFilter: (Boolean) -> Unit,
   onToggleHideBlockedCallLog: (Boolean) -> Unit,
   onRequestDefaultLauncher: () -> Unit,
@@ -507,17 +631,21 @@ private fun ProtectionTab(
       }
     }
 
-    // PASO 3: Bloquear notificaciones y avisos de apps prohibidas
+    // PASO 3: Notificaciones y Pantalla de bloqueo a tu medida
+    var showNotifPicker by remember { mutableStateOf(false) }
+    var notifQuery by remember { mutableStateOf("") }
+    val notifAllowedSet = settings.effectiveNotificationAllowedPackages
+
     ZenCard {
       StatusHeader(
-        title = "3. Bloquear notificaciones",
+        title = "3. Notificaciones y bloqueo",
         isActive = status.isNotificationListenerEnabled && settings.notificationBlockerEnabled,
         activeText = "Activo ✓",
         inactiveText = if (!status.isNotificationListenerEnabled) "Activar acceso" else "En pausa"
       )
 
       Text(
-        text = "Elimina automáticamente las notificaciones de todas las apps prohibidas (redes, juegos, promos) respetando llamadas, alarmas y tus apps visibles.",
+        text = "Elige exactamente qué apps pueden enviarte notificaciones en pantalla de bloqueo y cortina, manteniendo siempre tu reproductor multimedia y la frase del día.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
@@ -537,10 +665,101 @@ private fun ProtectionTab(
       }
 
       ZenSwitchRow(
-        label = "Eliminar notificaciones prohibidas",
+        label = "Filtrar notificaciones prohibidas",
         checked = settings.notificationBlockerEnabled,
         onCheckedChange = onToggleNotificationBlocker
       )
+
+      ZenSwitchRow(
+        label = "Mostrar reproductor multimedia",
+        subtitle = "Spotify, Podcasts y música visibles en pantalla de bloqueo e inicio",
+        checked = settings.allowMediaNotifications,
+        onCheckedChange = onToggleAllowMediaNotifications
+      )
+
+      ZenSwitchRow(
+        label = "Pantalla de bloqueo Zen dinámica",
+        subtitle = "Actualiza el fondo de bloqueo con tu Frase del día, Lo Único y hábitos",
+        checked = settings.dynamicLockscreenWallpaper,
+        onCheckedChange = onToggleDynamicLockscreenWallpaper
+      )
+
+      OutlinedButton(
+        onClick = { showNotifPicker = !showNotifPicker },
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text(
+          text = if (showNotifPicker) {
+            "Ocultar lista de notificaciones (${notifAllowedSet.size} permitidas)"
+          } else {
+            "Elegir qué apps pueden notificar (${notifAllowedSet.size} permitidas)"
+          },
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary
+        )
+      }
+
+      AnimatedVisibility(
+        visible = showNotifPicker,
+        enter = fadeIn(tween(260)) + expandVertically(tween(280)),
+        exit = fadeOut(tween(180)) + shrinkVertically(tween(200))
+      ) {
+        val matchingNotifApps = remember(uiState.installedApps, notifAllowedSet, notifQuery) {
+          val q = notifQuery.trim().lowercase()
+          val base = if (q.isEmpty()) uiState.installedApps else uiState.installedApps.filter {
+            it.label.lowercase().contains(q)
+          }
+          base.sortedWith(compareByDescending<InstalledApp> { it.packageName in notifAllowedSet })
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(
+            value = notifQuery,
+            onValueChange = { notifQuery = it },
+            placeholder = { Text("Buscar app para notificaciones…", style = MaterialTheme.typography.bodyMedium) },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = MaterialTheme.colorScheme.primary,
+              unfocusedBorderColor = MaterialTheme.colorScheme.outline
+            ),
+            modifier = Modifier.fillMaxWidth()
+          )
+          matchingNotifApps.take(25).forEach { app ->
+            val allowedNotif = app.packageName in notifAllowedSet
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { onToggleNotificationAllowedApp(app.packageName) }
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = app.label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (allowedNotif) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+              )
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (allowedNotif) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
+                border = if (allowedNotif) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+              ) {
+                Text(
+                  text = if (allowedNotif) "Sí avisa" else "Bloqueada",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = if (allowedNotif) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                )
+              }
+            }
+          }
+        }
+      }
 
       if (status.isNotificationListenerEnabled) {
         OutlinedButton(
@@ -552,7 +771,7 @@ private fun ProtectionTab(
           Text(
             text = "Limpiar cortina de notificaciones ahora",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.onSurfaceVariant
           )
         }
       }
@@ -590,8 +809,8 @@ private fun ProtectionTab(
       }
 
       ZenSwitchRow(
-        label = "Silencio Zen (ocultar avisos y barra)",
-        subtitle = "Oculta iconos, badges, pantalla de bloqueo y cortina; solo pasan contactos y alarmas",
+        label = "Silencio Zen (sin banners ni ruido)",
+        subtitle = "Respeta tus notificaciones elegidas, reproductor, contactos y alarmas",
         checked = settings.zenDndEnabled && status.hasDndAccess,
         onCheckedChange = { enabled ->
           if (enabled && !status.hasDndAccess) {
@@ -601,6 +820,15 @@ private fun ProtectionTab(
           }
         }
       )
+
+      if (settings.zenDndEnabled && status.hasDndAccess) {
+        ZenSwitchRow(
+          label = "Ocultar también todo en pantalla de bloqueo",
+          subtitle = "Modo ermitaño: esconde incluso la lista de notificaciones permitidas",
+          checked = settings.hideAllInDndLockscreen,
+          onCheckedChange = onToggleHideAllInDndLockscreen
+        )
+      }
 
       if (settings.blockedNotificationsToday > 0) {
         Text(

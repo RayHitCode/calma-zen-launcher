@@ -27,6 +27,8 @@ object NotificationFilterPolicy {
     packageName: String?,
     category: String?,
     isOngoing: Boolean,
+    isMediaPlayback: Boolean = false,
+    allowMediaNotifications: Boolean = true,
     blockerEnabled: Boolean,
     allowedPackages: Set<String>,
     selfPackageName: String
@@ -40,8 +42,11 @@ object NotificationFilterPolicy {
     // Jamás cancelamos llamadas ni alarmas del sistema
     if (category == "call" || category == "alarm") return false
 
-    // Cualquier notificación de una app prohibida se limpia al instante
-    // (solo respetamos servicios persistentes críticos no sociales del sistema)
+    // Respetar el reproductor multimedia (Spotify, Podcasts, YouTube Music, etc.) cuando está activado
+    if (isMediaPlayback || category == "transport") {
+      return !allowMediaNotifications
+    }
+
     return !isOngoing ||
       category == null ||
       category == "social" ||

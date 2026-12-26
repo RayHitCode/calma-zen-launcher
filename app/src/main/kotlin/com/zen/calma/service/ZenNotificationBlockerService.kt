@@ -1,5 +1,6 @@
 package com.zen.calma.service
 
+import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.zen.calma.data.ZenPreferences
@@ -11,8 +12,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Elimina al instante las notificaciones de todas las apps prohibidas
- * (tanto al llegar como al cambiar tu lista blanca o activar el bloqueo).
+ * Filtra al instante las notificaciones de las apps no permitidas,
+ * respetando tus apps de notificaciones elegidas, llamadas, alarmas
+ * y el reproductor multimedia en pantalla de bloqueo y cortina.
  */
 class ZenNotificationBlockerService : NotificationListenerService() {
 
@@ -56,8 +58,10 @@ class ZenNotificationBlockerService : NotificationListenerService() {
       packageName = sbn.packageName,
       category = sbn.notification?.category,
       isOngoing = sbn.isOngoing,
+      isMediaPlayback = isMediaNotification(sbn),
+      allowMediaNotifications = settings.allowMediaNotifications,
       blockerEnabled = settings.notificationBlockerEnabled,
-      allowedPackages = settings.allowedPackages,
+      allowedPackages = settings.effectiveNotificationAllowedPackages,
       selfPackageName = packageName
     )
 
@@ -82,8 +86,10 @@ class ZenNotificationBlockerService : NotificationListenerService() {
         packageName = sbn.packageName,
         category = sbn.notification?.category,
         isOngoing = sbn.isOngoing,
+        isMediaPlayback = isMediaNotification(sbn),
+        allowMediaNotifications = settings.allowMediaNotifications,
         blockerEnabled = settings.notificationBlockerEnabled,
-        allowedPackages = settings.allowedPackages,
+        allowedPackages = settings.effectiveNotificationAllowedPackages,
         selfPackageName = packageName
       )
       if (shouldCancel) {
@@ -94,6 +100,13 @@ class ZenNotificationBlockerService : NotificationListenerService() {
       }
     }
     return cleared
+  }
+
+  private fun isMediaNotification(sbn: StatusBarNotification): Boolean {
+    val notification = sbn.notification ?: return false
+    if (notification.category == Notification.CATEGORY_TRANSPORT) return true
+    val extras = notification.extras ?: return false
+    return extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
   }
 
   companion object {

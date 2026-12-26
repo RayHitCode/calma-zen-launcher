@@ -1,5 +1,14 @@
 package com.zen.calma.ui.focus
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -498,11 +507,21 @@ private fun TheOneThingTab(
             .padding(horizontal = 6.dp, vertical = 2.dp)
         )
       }
-      Text(
-        text = "“$todayQuote”",
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onBackground
-      )
+      AnimatedContent(
+        targetState = todayQuote,
+        transitionSpec = {
+          (fadeIn(tween(400, easing = FastOutSlowInEasing)) +
+            slideInVertically(tween(400, easing = FastOutSlowInEasing)) { it / 5 }) togetherWith
+            (fadeOut(tween(200)) + slideOutVertically(tween(200)) { -it / 6 })
+        },
+        label = "hub_quote_transition"
+      ) { quoteText ->
+        Text(
+          text = "“$quoteText”",
+          style = MaterialTheme.typography.bodyLarge,
+          color = MaterialTheme.colorScheme.onBackground
+        )
+      }
     }
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -626,8 +645,13 @@ private fun HabitsTrackerTab(
         )
       }
       val total = tracker.totalHabits.coerceAtLeast(1)
+      val animatedHabitProgress by animateFloatAsState(
+        targetValue = tracker.completedHabitsToday.toFloat() / total.toFloat(),
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "habits_daily_progress"
+      )
       LinearProgressIndicator(
-        progress = { tracker.completedHabitsToday.toFloat() / total.toFloat() },
+        progress = { animatedHabitProgress },
         modifier = Modifier
           .fillMaxWidth()
           .height(6.dp)
@@ -983,8 +1007,13 @@ private fun DynamicHabitCard(
       }
 
       if (habit.type == HabitType.COUNTER) {
+        val animatedCounterProgress by animateFloatAsState(
+          targetValue = habit.progressFraction,
+          animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+          label = "counter_habit_progress"
+        )
         LinearProgressIndicator(
-          progress = { habit.progressFraction },
+          progress = { animatedCounterProgress },
           modifier = Modifier
             .fillMaxWidth()
             .height(6.dp)

@@ -92,6 +92,34 @@ class NotificationFilterPolicyTest {
   }
 
   @Test
+  fun preservesMediaPlayerNotificationsEvenWhenAppNotWhitelisted() {
+    assertFalse(
+      NotificationFilterPolicy.shouldCancelNotification(
+        packageName = "com.spotify.music",
+        category = "transport",
+        isOngoing = true,
+        isMediaPlayback = true,
+        allowMediaNotifications = true,
+        blockerEnabled = true,
+        allowedPackages = allowed,
+        selfPackageName = selfPkg
+      )
+    )
+    assertTrue(
+      NotificationFilterPolicy.shouldCancelNotification(
+        packageName = "com.spotify.music",
+        category = "transport",
+        isOngoing = true,
+        isMediaPlayback = true,
+        allowMediaNotifications = false,
+        blockerEnabled = true,
+        allowedPackages = allowed,
+        selfPackageName = selfPkg
+      )
+    )
+  }
+
+  @Test
   fun detectsNotificationShadeWithoutTriggeringOnVolumeOrLockscreen() {
     assertTrue(
       NotificationFilterPolicy.isNotificationShadeEvent(

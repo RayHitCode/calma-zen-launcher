@@ -11,8 +11,9 @@ class FocusTrackerLogicTest {
 
   @Test
   fun winnerQuotesHasRichLibraryAndRotatesCleanly() {
-    assertTrue("Should provide at least 60 motivating quotes", WinnerQuotes.ALL.size >= 60)
+    assertTrue("Should provide at least 180 motivating quotes", WinnerQuotes.ALL.size >= 180)
     assertEquals(WinnerQuotes.ALL.size, WinnerQuotes.ALL.toSet().size)
+    assertTrue(WinnerQuotes.ALL.any { it.contains("Seminario Fénix") || it.contains("Brian Tracy") })
 
     val day1 = LocalDate.of(2026, 12, 26)
     val day2 = day1.plusDays(1)

@@ -58,6 +58,36 @@ class ZenPreferences private constructor(context: Context) {
     _settings.value = loadSettings()
   }
 
+  fun toggleNotificationAllowedPackage(packageName: String) {
+    val snap = currentSettings()
+    val current = snap.effectiveNotificationAllowedPackages.toMutableSet()
+    if (packageName in current) {
+      current.remove(packageName)
+    } else {
+      current.add(packageName)
+    }
+    prefs.edit()
+      .putStringSet(KEY_NOTIFICATION_ALLOWED_PACKAGES, current)
+      .putBoolean(KEY_HAS_CUSTOM_NOTIF_APPS, true)
+      .apply()
+    _settings.value = loadSettings()
+  }
+
+  fun setAllowMediaNotifications(allow: Boolean) {
+    prefs.edit().putBoolean(KEY_ALLOW_MEDIA_NOTIFICATIONS, allow).apply()
+    _settings.value = loadSettings()
+  }
+
+  fun setHideAllInDndLockscreen(hide: Boolean) {
+    prefs.edit().putBoolean(KEY_HIDE_ALL_IN_DND_LOCKSCREEN, hide).apply()
+    _settings.value = loadSettings()
+  }
+
+  fun setDynamicLockscreenWallpaper(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_DYNAMIC_LOCKSCREEN_WALLPAPER, enabled).apply()
+    _settings.value = loadSettings()
+  }
+
   fun setAppBlockerEnabled(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_APP_BLOCKER_ENABLED, enabled).apply()
     _settings.value = loadSettings()
@@ -187,10 +217,15 @@ class ZenPreferences private constructor(context: Context) {
 
     return ZenSettings(
       allowedPackages = prefs.getStringSet(KEY_ALLOWED_PACKAGES, emptySet())?.toSet() ?: emptySet(),
+      notificationAllowedPackages = prefs.getStringSet(KEY_NOTIFICATION_ALLOWED_PACKAGES, emptySet())?.toSet() ?: emptySet(),
+      hasCustomNotificationApps = prefs.getBoolean(KEY_HAS_CUSTOM_NOTIF_APPS, false),
+      allowMediaNotifications = prefs.getBoolean(KEY_ALLOW_MEDIA_NOTIFICATIONS, true),
       appBlockerEnabled = prefs.getBoolean(KEY_APP_BLOCKER_ENABLED, true),
       notificationBlockerEnabled = prefs.getBoolean(KEY_NOTIFICATION_BLOCKER_ENABLED, true),
       blockNotificationShade = prefs.getBoolean(KEY_BLOCK_NOTIFICATION_SHADE, false),
       zenDndEnabled = prefs.getBoolean(KEY_ZEN_DND_ENABLED, false),
+      hideAllInDndLockscreen = prefs.getBoolean(KEY_HIDE_ALL_IN_DND_LOCKSCREEN, false),
+      dynamicLockscreenWallpaper = prefs.getBoolean(KEY_DYNAMIC_LOCKSCREEN_WALLPAPER, false),
       callFilterEnabled = prefs.getBoolean(KEY_CALL_FILTER_ENABLED, true),
       hideBlockedFromCallLog = prefs.getBoolean(KEY_HIDE_BLOCKED_CALL_LOG, false),
       holdToOpenSettings = prefs.getBoolean(KEY_HOLD_TO_OPEN_SETTINGS, true),
@@ -216,10 +251,15 @@ class ZenPreferences private constructor(context: Context) {
   companion object {
     private const val PREFS_NAME = "calma_zen_prefs"
     private const val KEY_ALLOWED_PACKAGES = "allowed_packages"
+    private const val KEY_NOTIFICATION_ALLOWED_PACKAGES = "notification_allowed_packages"
+    private const val KEY_HAS_CUSTOM_NOTIF_APPS = "has_custom_notif_apps"
+    private const val KEY_ALLOW_MEDIA_NOTIFICATIONS = "allow_media_notifications"
     private const val KEY_APP_BLOCKER_ENABLED = "app_blocker_enabled"
     private const val KEY_NOTIFICATION_BLOCKER_ENABLED = "notification_blocker_enabled"
     private const val KEY_BLOCK_NOTIFICATION_SHADE = "block_notification_shade"
     private const val KEY_ZEN_DND_ENABLED = "zen_dnd_enabled"
+    private const val KEY_HIDE_ALL_IN_DND_LOCKSCREEN = "hide_all_in_dnd_lockscreen"
+    private const val KEY_DYNAMIC_LOCKSCREEN_WALLPAPER = "dynamic_lockscreen_wallpaper"
     private const val KEY_CALL_FILTER_ENABLED = "call_filter_enabled"
     private const val KEY_HIDE_BLOCKED_CALL_LOG = "hide_blocked_call_log"
     private const val KEY_HOLD_TO_OPEN_SETTINGS = "hold_to_open_settings"

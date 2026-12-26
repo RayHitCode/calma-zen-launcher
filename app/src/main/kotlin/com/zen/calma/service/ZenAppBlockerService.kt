@@ -53,7 +53,7 @@ class ZenAppBlockerService : AccessibilityService() {
       !isInCalmaSettings &&
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     ) {
-      val texts = event.text?.map { it.toString() }.orEmpty()
+      val texts = event.text.map { it.toString() }
       val isShade = NotificationFilterPolicy.isNotificationShadeEvent(
         packageName = targetPackage,
         className = event.className?.toString(),

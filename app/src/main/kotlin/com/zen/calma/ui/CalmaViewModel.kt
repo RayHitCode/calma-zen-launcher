@@ -11,20 +11,22 @@ import com.zen.calma.data.InstalledAppsRepository
 import com.zen.calma.data.ProtectionStatusHelper
 import com.zen.calma.data.UpdateCheckOutcome
 import com.zen.calma.data.ZenDndHelper
+import com.zen.calma.data.ZenMediaController
+import com.zen.calma.data.ZenMediaState
 import com.zen.calma.data.ZenPreferences
 import com.zen.calma.data.ZenWallpaperHelper
-import com.zen.calma.service.ZenNotificationBlockerService
 import com.zen.calma.domain.AvailableRelease
 import com.zen.calma.domain.FocusTrackerState
 import com.zen.calma.domain.HabitTemplate
 import com.zen.calma.domain.HabitType
 import com.zen.calma.domain.InstalledApp
-import java.io.File
 import com.zen.calma.domain.ProtectionStatus
 import com.zen.calma.domain.ZenAmbientSound
 import com.zen.calma.domain.ZenBackgroundMotion
 import com.zen.calma.domain.ZenSettings
 import com.zen.calma.domain.ZenThemeMode
+import com.zen.calma.service.ZenNotificationBlockerService
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,6 +63,7 @@ data class CalmaUiState(
   val tracker: FocusTrackerState = FocusTrackerState(),
   val timer: FocusTimerUiState = FocusTimerUiState(),
   val update: UpdateUiState = UpdateUiState(),
+  val media: ZenMediaState = ZenMediaState(),
   val installedApps: List<InstalledApp> = emptyList(),
   val allowedApps: List<InstalledApp> = emptyList(),
   val prohibitedCount: Int = 0,
@@ -74,6 +77,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
   private val trackerPrefs = FocusTrackerPreferences.getInstance(application)
   private val appsRepository = InstalledAppsRepository(application)
   private val updateManager = AppUpdateManager(application)
+  private val mediaController = ZenMediaController(application)
 
   private val installedAppsFlow = MutableStateFlow<List<InstalledApp>>(emptyList())
   private val isLoadingFlow = MutableStateFlow(true)
@@ -83,21 +87,24 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   private var timerJob: Job? = null
   private var timerEndElapsedMs: Long = 0L
+  private var lockscreenSyncJob: Job? = null
 
   private data class CoreBundle(
     val settings: ZenSettings,
     val tracker: FocusTrackerState,
     val timer: FocusTimerUiState,
-    val update: UpdateUiState
+    val update: UpdateUiState,
+    val media: ZenMediaState
   )
 
   private val coreDataFlow = combine(
     preferences.settings,
     trackerPrefs.state,
     timerFlow,
-    updateFlow
-  ) { settings, tracker, timer, update ->
-    CoreBundle(settings, tracker, timer, update)
+    updateFlow,
+    mediaController.mediaState
+  ) { settings, tracker, timer, update, media ->
+    CoreBundle(settings, tracker, timer, update, media)
   }
 
   val uiState: StateFlow<CalmaUiState> = combine(
@@ -113,6 +120,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
       tracker = core.tracker,
       timer = core.timer,
       update = core.update,
+      media = core.media,
       installedApps = installed,
       allowedApps = allowed,
       prohibitedCount = prohibited,
@@ -136,15 +144,43 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  override fun onCleared() {
+    mediaController.stop()
+    super.onCleared()
+  }
+
+  fun startMediaObserver() {
+    mediaController.start()
+  }
+
+  fun stopMediaObserver() {
+    mediaController.stop()
+  }
+
+  fun mediaTogglePlayPause() = mediaController.togglePlayPause()
+
+  fun mediaSkipNext() = mediaController.skipNext()
+
+  fun mediaSkipPrevious() = mediaController.skipPrevious()
+
   fun refreshProtectionStatus() {
     protectionStatusFlow.value = ProtectionStatusHelper.getStatus(getApplication())
-    preferences.currentSettings()
+    val settings = preferences.currentSettings()
     trackerPrefs.refreshForToday()
+    mediaController.refreshActiveSession()
+    if (settings.zenDndEnabled && ZenDndHelper.hasDndAccess(getApplication())) {
+      ZenDndHelper.applyZenSilence(
+        context = getApplication(),
+        enabled = true,
+        hideAllOnLockscreen = settings.hideAllInDndLockscreen
+      )
+    }
   }
 
   fun refreshForToday() {
     preferences.currentSettings()
     trackerPrefs.refreshForToday()
+    scheduleDynamicLockscreenRefresh()
   }
 
   fun refreshApps() {
@@ -171,6 +207,15 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     preferences.toggleAllowedPackage(packageName)
   }
 
+  fun toggleNotificationAllowedApp(packageName: String) {
+    preferences.toggleNotificationAllowedPackage(packageName)
+    ZenNotificationBlockerService.triggerImmediateSweep()
+  }
+
+  fun setAllowMediaNotifications(allow: Boolean) {
+    preferences.setAllowMediaNotifications(allow)
+  }
+
   fun setAppBlockerEnabled(enabled: Boolean) {
     preferences.setAppBlockerEnabled(enabled)
   }
@@ -190,19 +235,66 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     return ZenNotificationBlockerService.triggerImmediateSweep()
   }
 
+  fun setZenDndEnabled(enabled: Boolean) {
+    preferences.setZenDndEnabled(enabled)
+    ZenDndHelper.applyZenSilence(
+      context = getApplication(),
+      enabled = enabled,
+      hideAllOnLockscreen = preferences.currentSettings().hideAllInDndLockscreen
+    )
+  }
+
+  fun setHideAllInDndLockscreen(hide: Boolean) {
+    preferences.setHideAllInDndLockscreen(hide)
+    val cur = preferences.currentSettings()
+    if (cur.zenDndEnabled) {
+      ZenDndHelper.applyZenSilence(
+        context = getApplication(),
+        enabled = true,
+        hideAllOnLockscreen = hide
+      )
+    }
+  }
+
+  fun setDynamicLockscreenWallpaper(enabled: Boolean) {
+    preferences.setDynamicLockscreenWallpaper(enabled)
+    if (enabled) {
+      scheduleDynamicLockscreenRefresh(immediate = true)
+    }
+  }
+
   fun applyZenWallpaper(onDone: (Boolean) -> Unit) {
-    val mode = preferences.currentSettings().themeMode
+    val settings = preferences.currentSettings()
+    val tracker = trackerPrefs.refreshForToday()
     viewModelScope.launch {
       val ok = withContext(Dispatchers.IO) {
-        ZenWallpaperHelper.applyZenWallpaper(getApplication(), mode)
+        ZenWallpaperHelper.applyZenWallpaper(
+          context = getApplication(),
+          themeMode = settings.themeMode,
+          tracker = tracker,
+          lockScreenOnly = false
+        )
       }
       onDone(ok)
     }
   }
 
-  fun setZenDndEnabled(enabled: Boolean) {
-    preferences.setZenDndEnabled(enabled)
-    ZenDndHelper.applyZenSilence(getApplication(), enabled)
+  private fun scheduleDynamicLockscreenRefresh(immediate: Boolean = false) {
+    val settings = preferences.currentSettings()
+    if (!settings.dynamicLockscreenWallpaper) return
+
+    lockscreenSyncJob?.cancel()
+    lockscreenSyncJob = viewModelScope.launch(Dispatchers.IO) {
+      if (!immediate) delay(900L)
+      val latestSettings = preferences.currentSettings()
+      if (!latestSettings.dynamicLockscreenWallpaper) return@launch
+      ZenWallpaperHelper.applyZenWallpaper(
+        context = getApplication(),
+        themeMode = latestSettings.themeMode,
+        tracker = trackerPrefs.refreshForToday(),
+        lockScreenOnly = true
+      )
+    }
   }
 
   fun setCallFilterEnabled(enabled: Boolean) {
@@ -227,6 +319,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setThemeMode(mode: ZenThemeMode) {
     preferences.setThemeMode(mode)
+    scheduleDynamicLockscreenRefresh()
   }
 
   fun setOnboardingCompleted(completed: Boolean) {
@@ -258,9 +351,16 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   // --- Hábitos dinámicos, Lo Único y Frases de Ganador ---
 
-  fun tapHabit(habitId: String): Boolean = trackerPrefs.tapHabit(habitId)
+  fun tapHabit(habitId: String): Boolean {
+    val reached = trackerPrefs.tapHabit(habitId)
+    scheduleDynamicLockscreenRefresh()
+    return reached
+  }
 
-  fun decrementHabit(habitId: String) = trackerPrefs.decrementHabit(habitId)
+  fun decrementHabit(habitId: String) {
+    trackerPrefs.decrementHabit(habitId)
+    scheduleDynamicLockscreenRefresh()
+  }
 
   fun addHabit(
     name: String,
@@ -269,9 +369,15 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     dailyGoal: Int = 1,
     unitLabel: String = "",
     weeklyTarget: Int = 0
-  ) = trackerPrefs.addHabit(name, shortLabel, type, dailyGoal, unitLabel, weeklyTarget)
+  ) {
+    trackerPrefs.addHabit(name, shortLabel, type, dailyGoal, unitLabel, weeklyTarget)
+    scheduleDynamicLockscreenRefresh()
+  }
 
-  fun toggleHabitTemplate(template: HabitTemplate) = trackerPrefs.toggleHabitTemplate(template)
+  fun toggleHabitTemplate(template: HabitTemplate) {
+    trackerPrefs.toggleHabitTemplate(template)
+    scheduleDynamicLockscreenRefresh()
+  }
 
   fun updateHabit(
     habitId: String,
@@ -280,19 +386,33 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     dailyGoal: Int,
     unitLabel: String,
     weeklyTarget: Int
-  ) = trackerPrefs.updateHabit(habitId, name, shortLabel, dailyGoal, unitLabel, weeklyTarget)
+  ) {
+    trackerPrefs.updateHabit(habitId, name, shortLabel, dailyGoal, unitLabel, weeklyTarget)
+    scheduleDynamicLockscreenRefresh()
+  }
 
-  fun removeHabit(habitId: String) = trackerPrefs.removeHabit(habitId)
+  fun removeHabit(habitId: String) {
+    trackerPrefs.removeHabit(habitId)
+    scheduleDynamicLockscreenRefresh()
+  }
 
   fun setBigOneThing(text: String) = trackerPrefs.setBigOneThing(text)
 
-  fun setDailyOneThing(text: String) = trackerPrefs.setDailyOneThing(text)
+  fun setDailyOneThing(text: String) {
+    trackerPrefs.setDailyOneThing(text)
+    scheduleDynamicLockscreenRefresh()
+  }
 
-  fun toggleDailyOneThingDone(): Boolean = trackerPrefs.toggleDailyOneThingDone()
+  fun toggleDailyOneThingDone(): Boolean {
+    val done = trackerPrefs.toggleDailyOneThingDone()
+    scheduleDynamicLockscreenRefresh()
+    return done
+  }
 
   fun markDailyOneThingDoneIfPending() {
     if (!trackerPrefs.refreshForToday().dailyOneThingDone) {
       trackerPrefs.toggleDailyOneThingDone()
+      scheduleDynamicLockscreenRefresh()
     }
   }
 
@@ -307,9 +427,15 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   fun startFreshWeek() = trackerPrefs.startFreshWeek()
 
-  fun nextWinnerQuote() = trackerPrefs.nextWinnerQuote()
+  fun nextWinnerQuote() {
+    trackerPrefs.nextWinnerQuote()
+    scheduleDynamicLockscreenRefresh()
+  }
 
-  fun setShowDailyWinnerQuotes(enabled: Boolean) = trackerPrefs.setShowDailyWinnerQuotes(enabled)
+  fun setShowDailyWinnerQuotes(enabled: Boolean) {
+    trackerPrefs.setShowDailyWinnerQuotes(enabled)
+    scheduleDynamicLockscreenRefresh()
+  }
 
   // --- Bloque de Enfoque (Temporizador Gary Keller sin deriva) ---
 
@@ -398,7 +524,7 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
     if (updateFlow.value.isChecking || updateFlow.value.isDownloading) return
     updateFlow.value = updateFlow.value.copy(
       isChecking = true,
-      statusMessage = if (manual) "Comprobando GitHub Releases…" else updateFlow.value.statusMessage
+      statusMessage = if (manual) "Buscando actualizaciones en GitHub…" else updateFlow.value.statusMessage
     )
 
     viewModelScope.launch {

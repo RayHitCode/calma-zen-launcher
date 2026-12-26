@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -139,6 +140,7 @@ class MainActivity : ComponentActivity() {
         ) {
           Crossfade(
             targetState = destination,
+            animationSpec = tween(durationMillis = 320),
             label = "calma_screen_transition"
           ) { screen ->
             when (screen) {
@@ -214,6 +216,18 @@ class MainActivity : ComponentActivity() {
                 onNextQuote = {
                   soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
                   viewModel.nextWinnerQuote()
+                },
+                onMediaTogglePlayPause = {
+                  soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
+                  viewModel.mediaTogglePlayPause()
+                },
+                onMediaSkipNext = {
+                  soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
+                  viewModel.mediaSkipNext()
+                },
+                onMediaSkipPrevious = {
+                  soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
+                  viewModel.mediaSkipPrevious()
                 },
                 onWaterTouch = {
                   soundEngine.playWaterDrop(settings.calmTouchSoundsEnabled, volume = 0.40f)
@@ -353,11 +367,15 @@ class MainActivity : ComponentActivity() {
                 initialTab = settingsInitialTab,
                 onBack = { destination = CalmaDestination.HOME },
                 onToggleAllowedApp = { pkg -> viewModel.toggleAllowedApp(pkg) },
+                onToggleNotificationAllowedApp = { pkg -> viewModel.toggleNotificationAllowedApp(pkg) },
+                onToggleAllowMediaNotifications = { allow -> viewModel.setAllowMediaNotifications(allow) },
                 onToggleAppBlocker = { enabled -> viewModel.setAppBlockerEnabled(enabled) },
                 onToggleNotificationBlocker = { enabled -> viewModel.setNotificationBlockerEnabled(enabled) },
                 onToggleBlockNotificationShade = { enabled -> viewModel.setBlockNotificationShade(enabled) },
                 onSweepNotificationsNow = { viewModel.sweepNotificationsNow() },
                 onToggleZenDnd = { enabled -> viewModel.setZenDndEnabled(enabled) },
+                onToggleHideAllInDndLockscreen = { hide -> viewModel.setHideAllInDndLockscreen(hide) },
+                onToggleDynamicLockscreenWallpaper = { enabled -> viewModel.setDynamicLockscreenWallpaper(enabled) },
                 onToggleCallFilter = { enabled -> viewModel.setCallFilterEnabled(enabled) },
                 onToggleHideBlockedCallLog = { hide -> viewModel.setHideBlockedFromCallLog(hide) },
                 onToggleHoldToOpenSettings = { enabled -> viewModel.setHoldToOpenSettings(enabled) },
@@ -409,6 +427,7 @@ class MainActivity : ComponentActivity() {
     super.onResume()
     isActivityResumed = true
     viewModel.refreshProtectionStatus()
+    viewModel.startMediaObserver()
     val pending = pendingInstallApk
     if (pending != null && pending.exists() && updateManager.canInstallPackages()) {
       pendingInstallApk = null
@@ -419,6 +438,7 @@ class MainActivity : ComponentActivity() {
   override fun onPause() {
     isActivityResumed = false
     ZenAppBlockerService.isInCalmaSettings = false
+    viewModel.stopMediaObserver()
     ambientPlayer.stopPlayback()
     super.onPause()
   }

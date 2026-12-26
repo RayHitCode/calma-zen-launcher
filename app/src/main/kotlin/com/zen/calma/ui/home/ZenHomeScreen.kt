@@ -1,7 +1,23 @@
 package com.zen.calma.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -9,8 +25,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,13 +53,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zen.calma.data.ZenMediaState
 import com.zen.calma.domain.FocusTrackerLogic
 import com.zen.calma.domain.HabitType
 import com.zen.calma.domain.UserHabit
@@ -52,7 +75,6 @@ import com.zen.calma.ui.components.BreathingStatusDot
 import com.zen.calma.ui.components.MindfulHoldOverlay
 import com.zen.calma.ui.components.ZenAnimatedBackground
 import com.zen.calma.ui.focus.DominoPillRow
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -70,6 +92,9 @@ fun ZenHomeScreen(
   onDecrementHabitQuick: (UserHabit) -> Unit,
   onToggleDailyOneThing: () -> Unit,
   onNextQuote: () -> Unit,
+  onMediaTogglePlayPause: () -> Unit,
+  onMediaSkipNext: () -> Unit,
+  onMediaSkipPrevious: () -> Unit,
   onWaterTouch: () -> Unit,
   onCycleAmbientSound: () -> Unit,
   onHoldUnlockedSound: () -> Unit,
@@ -77,9 +102,11 @@ fun ZenHomeScreen(
 ) {
   var now by remember { mutableStateOf(LocalDateTime.now()) }
   var showHoldOverlay by remember { mutableStateOf(false) }
+  var entered by remember { mutableStateOf(false) }
   val haptics = LocalHapticFeedback.current
 
   LaunchedEffect(Unit) {
+    entered = true
     while (true) {
       now = LocalDateTime.now()
       val msToNextMinute = (60 - now.second) * 1000L - (now.nano / 1_000_000L)
@@ -87,13 +114,19 @@ fun ZenHomeScreen(
     }
   }
 
+  val entranceAlpha by animateFloatAsState(
+    targetValue = if (entered) 1f else 0f,
+    animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+    label = "home_entrance_alpha"
+  )
+
   val settings = uiState.settings
   val tracker = uiState.tracker
   val timer = uiState.timer
+  val media = uiState.media
   val protection = uiState.protectionStatus
   val requireHold = settings.holdToOpenSettings && protection.isAccessibilityEnabled
 
-  // Cambio automático al cruzar la medianoche incluso si el launcher lleva días abierto
   val currentLocalDate = now.toLocalDate()
   LaunchedEffect(currentLocalDate, tracker.dateIso) {
     if (currentLocalDate.toString() != tracker.dateIso) {
@@ -147,13 +180,14 @@ fun ZenHomeScreen(
     Column(
       modifier = Modifier
         .fillMaxSize()
+        .alpha(entranceAlpha)
         .statusBarsPadding()
         .navigationBarsPadding()
-        .padding(horizontal = 26.dp, vertical = 18.dp),
+        .padding(horizontal = 24.dp, vertical = 16.dp),
       verticalArrangement = Arrangement.SpaceBetween
     ) {
-      // 1. Reloj, fecha, estado silencioso y frase diaria de ganador (1 toque para rotar)
       Column(modifier = Modifier.fillMaxWidth()) {
+        // 1. Reloj, fecha y estado activo
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,7 +196,7 @@ fun ZenHomeScreen(
           Column {
             Text(
               text = now.format(timeFormatter),
-              style = MaterialTheme.typography.displayLarge,
+              style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp, lineHeight = 56.sp),
               color = MaterialTheme.colorScheme.onBackground
             )
             Text(
@@ -241,75 +275,173 @@ fun ZenHomeScreen(
           }
         }
 
-        if (activeQuote.isNotBlank()) {
-          Spacer(modifier = Modifier.height(10.dp))
-          Text(
-            text = "“$activeQuote”",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.80f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(8.dp))
-              .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-              ) {
-                if (tracker.showDailyWinnerQuotes) onNextQuote()
-              }
-              .padding(vertical = 2.dp)
-          )
-        }
-
-        if (!protection.isDefaultLauncher) {
-          Spacer(modifier = Modifier.height(10.dp))
-          Surface(
-            onClick = onRequestDefaultLauncher,
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Column(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-              verticalArrangement = Arrangement.spacedBy(2.dp)
+        // Aviso para fijar como Launcher principal si aún no está fijado
+        AnimatedVisibility(
+          visible = !protection.isDefaultLauncher,
+          enter = fadeIn(tween(300)) + expandVertically(tween(320)),
+          exit = fadeOut(tween(220)) + shrinkVertically(tween(240))
+        ) {
+          Column {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+              onClick = onRequestDefaultLauncher,
+              shape = RoundedCornerShape(14.dp),
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
+              modifier = Modifier.fillMaxWidth()
             ) {
-              Text(
-                text = "Fijar Calma como Launcher principal →",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-              )
-              Text(
-                text = "Sustituye tu inicio para no poder salirte con el botón Home.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
-              )
+              Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+              ) {
+                Text(
+                  text = "Fijar Calma como Launcher principal →",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                  text = "Sustituye tu inicio para no poder salirte con el botón Home.",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                )
+              }
             }
           }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        // 2. BLOQUE PROTAGONISTA: Frase del día (Seminario Fénix, Estoicismo y Mentalidad Ganadora)
+        if (activeQuote.isNotBlank()) {
+          Spacer(modifier = Modifier.height(12.dp))
+          Surface(
+            onClick = {
+              if (tracker.showDailyWinnerQuotes) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onNextQuote()
+              }
+            },
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
+              verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = "FRASE DEL DÍA",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.primary
+                )
+                if (tracker.showDailyWinnerQuotes) {
+                  Text(
+                    text = "↻ Otra",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+              }
 
-        // 2. Tarjeta compacta «LO ÚNICO · HOY» (Gary Keller + acceso directo al Bloque de Enfoque)
+              AnimatedContent(
+                targetState = activeQuote,
+                transitionSpec = {
+                  (fadeIn(tween(420, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 5 }) togetherWith
+                    (fadeOut(tween(220)) + slideOutVertically(tween(220)) { -it / 6 })
+                },
+                label = "hero_quote_transition"
+              ) { quoteText ->
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                  horizontalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .width(3.dp)
+                      .fillMaxHeight()
+                      .clip(RoundedCornerShape(999.dp))
+                      .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+                  )
+                  Text(
+                    text = "“$quoteText”",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                      fontSize = 16.5.sp,
+                      lineHeight = 23.sp,
+                      fontWeight = FontWeight.Normal
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // 3. Reproductor zen en vivo (aparece suavemente solo cuando hay música o podcast activo)
+        AnimatedVisibility(
+          visible = media.isActive,
+          enter = fadeIn(tween(380)) + expandVertically(tween(380)),
+          exit = fadeOut(tween(240)) + shrinkVertically(tween(260))
+        ) {
+          Column {
+            Spacer(modifier = Modifier.height(10.dp))
+            ZenMediaMiniBar(
+              media = media,
+              onPrevious = onMediaSkipPrevious,
+              onTogglePlayPause = onMediaTogglePlayPause,
+              onNext = onMediaSkipNext
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 4. Tarjeta compacta «LO ÚNICO · HOY» (Gary Keller + acceso directo al Bloque de Enfoque)
+        val dominoBorderColor by animateColorAsState(
+          targetValue = if (tracker.dailyOneThingDone) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+          } else {
+            MaterialTheme.colorScheme.outline
+          },
+          animationSpec = tween(360),
+          label = "domino_border"
+        )
+        val dominoCircleColor by animateColorAsState(
+          targetValue = if (tracker.dailyOneThingDone) {
+            MaterialTheme.colorScheme.primary
+          } else {
+            MaterialTheme.colorScheme.background.copy(alpha = 0.7f)
+          },
+          animationSpec = tween(320),
+          label = "domino_circle"
+        )
+        val dominoCircleScale by animateFloatAsState(
+          targetValue = if (tracker.dailyOneThingDone) 1.06f else 1f,
+          animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+          label = "domino_scale"
+        )
+
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-          border = BorderStroke(
-            width = 1.dp,
-            color = if (tracker.dailyOneThingDone) {
-              MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-            } else {
-              MaterialTheme.colorScheme.outline
-            }
-          ),
+          border = BorderStroke(width = 1.dp, color = dominoBorderColor),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(
             modifier = Modifier
               .clickable { onOpenFocusHub(0) }
-              .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+              .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -389,17 +521,15 @@ fun ZenHomeScreen(
                   onToggleDailyOneThing()
                 },
                 shape = CircleShape,
-                color = if (tracker.dailyOneThingDone) {
-                  MaterialTheme.colorScheme.primary
-                } else {
-                  MaterialTheme.colorScheme.background.copy(alpha = 0.7f)
-                },
+                color = dominoCircleColor,
                 border = if (tracker.dailyOneThingDone) {
                   null
                 } else {
                   BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier
+                  .size(28.dp)
+                  .scale(dominoCircleScale)
               ) {
                 Box(contentAlignment = Alignment.Center) {
                   Text(
@@ -413,11 +543,11 @@ fun ZenHomeScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(9.dp))
 
-        // 3. Tracker rápido de tus hábitos configurables (1 toque; pulsación larga en contador resta -1)
+        // 5. Tracker rápido de tus hábitos con transiciones de color suaves
         val habitRows = remember(tracker.habits) { tracker.habits.chunked(2) }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
           habitRows.forEach { rowHabits ->
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -462,12 +592,12 @@ fun ZenHomeScreen(
         }
       }
 
-      // 4. Tus pocas apps permitidas (lista limpia y aireada)
+      // 6. Tus pocas apps permitidas
       Box(
         modifier = Modifier
           .weight(1f)
           .fillMaxWidth()
-          .padding(vertical = 12.dp),
+          .padding(vertical = 10.dp),
         contentAlignment = Alignment.CenterStart
       ) {
         if (!uiState.isLoadingApps && uiState.allowedApps.isEmpty()) {
@@ -480,7 +610,7 @@ fun ZenHomeScreen(
         } else {
           LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(1.dp)
           ) {
             items(
               items = uiState.allowedApps,
@@ -494,14 +624,14 @@ fun ZenHomeScreen(
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(12.dp))
                   .clickable { onLaunchApp(app.packageName) }
-                  .padding(vertical = 8.dp, horizontal = 2.dp)
+                  .padding(vertical = 7.dp, horizontal = 2.dp)
               )
             }
           }
         }
       }
 
-      // 5. Pie silencioso con resumen discreto opcional, Mi Enfoque, Sonido y Ajustes
+      // 7. Pie silencioso con resumen discreto, Mi Enfoque, Sonido y Ajustes
       Column(modifier = Modifier.fillMaxWidth()) {
         if (settings.showQuietStats) {
           val statsText = buildString {
@@ -515,7 +645,7 @@ fun ZenHomeScreen(
             text = statsText,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-            modifier = Modifier.padding(bottom = 8.dp)
+            modifier = Modifier.padding(bottom = 6.dp)
           )
         }
 
@@ -523,7 +653,7 @@ fun ZenHomeScreen(
           thickness = 0.5.dp,
           color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -590,7 +720,11 @@ fun ZenHomeScreen(
       }
     }
 
-    if (showHoldOverlay) {
+    AnimatedVisibility(
+      visible = showHoldOverlay,
+      enter = fadeIn(tween(260)),
+      exit = fadeOut(tween(220))
+    ) {
       MindfulHoldOverlay(
         holdSeconds = 4,
         onUnlocked = {
@@ -606,6 +740,91 @@ fun ZenHomeScreen(
   }
 }
 
+@Composable
+private fun ZenMediaMiniBar(
+  media: ZenMediaState,
+  onPrevious: () -> Unit,
+  onTogglePlayPause: () -> Unit,
+  onNext: () -> Unit
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 13.dp, vertical = 9.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+      Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+        Text(
+          text = "♪ ${media.title}",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onBackground,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        if (media.artist.isNotBlank()) {
+          Text(
+            text = media.artist,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        MediaControlPill(symbol = "⏮", onClick = onPrevious)
+        MediaControlPill(
+          symbol = if (media.isPlaying) "⏸" else "▶",
+          highlighted = true,
+          onClick = onTogglePlayPause
+        )
+        MediaControlPill(symbol = "⏭", onClick = onNext)
+      }
+    }
+  }
+}
+
+@Composable
+private fun MediaControlPill(
+  symbol: String,
+  highlighted: Boolean = false,
+  onClick: () -> Unit
+) {
+  Surface(
+    onClick = onClick,
+    shape = CircleShape,
+    color = if (highlighted) {
+      MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+    } else {
+      MaterialTheme.colorScheme.background.copy(alpha = 0.6f)
+    },
+    border = BorderStroke(
+      1.dp,
+      if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline
+    ),
+    modifier = Modifier.size(30.dp)
+  ) {
+    Box(contentAlignment = Alignment.Center) {
+      Text(
+        text = symbol,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+      )
+    }
+  }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickHabitChip(
@@ -615,44 +834,63 @@ private fun QuickHabitChip(
   onLongClick: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
+  val bgColor by animateColorAsState(
+    targetValue = if (done) {
+      MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+    } else {
+      MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+    },
+    animationSpec = tween(360),
+    label = "habit_chip_bg"
+  )
+  val borderColor by animateColorAsState(
+    targetValue = if (done) {
+      MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+    } else {
+      MaterialTheme.colorScheme.outline
+    },
+    animationSpec = tween(360),
+    label = "habit_chip_border"
+  )
+  val textColor by animateColorAsState(
+    targetValue = if (done) {
+      MaterialTheme.colorScheme.primary
+    } else {
+      MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+    },
+    animationSpec = tween(320),
+    label = "habit_chip_text"
+  )
+  val chipScale by animateFloatAsState(
+    targetValue = if (done) 1.015f else 1f,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+    label = "habit_chip_scale"
+  )
+
   val shape = RoundedCornerShape(12.dp)
   Surface(
     modifier = modifier
+      .scale(chipScale)
       .clip(shape)
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick
       ),
     shape = shape,
-    color = if (done) {
-      MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-    } else {
-      MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-    },
-    border = BorderStroke(
-      width = 1.dp,
-      color = if (done) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-      } else {
-        MaterialTheme.colorScheme.outline
-      }
-    )
+    color = bgColor,
+    border = BorderStroke(width = 1.dp, color = borderColor)
   ) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 12.dp, vertical = 9.dp),
+        .padding(horizontal = 12.dp, vertical = 8.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
       Text(
         text = label,
         style = MaterialTheme.typography.labelLarge,
-        color = if (done) {
-          MaterialTheme.colorScheme.primary
-        } else {
-          MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
-        },
+        color = textColor,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
       )
