@@ -205,6 +205,6 @@ class AppUpdateManager(private val context: Context) {
   companion object {
     private const val PREFS_NAME = "calma_update_prefs"
     private const val KEY_LAST_CHECK_MS = "last_auto_check_ms"
-    private const val AUTO_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
+    private const val AUTO_CHECK_INTERVAL_MS = 2L * 60L * 60L * 1000L
   }
 }

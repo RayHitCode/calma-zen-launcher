@@ -61,6 +61,8 @@ fun ZenSettingsScreen(
   onToggleAllowedApp: (String) -> Unit,
   onToggleAppBlocker: (Boolean) -> Unit,
   onToggleNotificationBlocker: (Boolean) -> Unit,
+  onToggleBlockNotificationShade: (Boolean) -> Unit,
+  onSweepNotificationsNow: () -> Unit,
   onToggleZenDnd: (Boolean) -> Unit,
   onToggleCallFilter: (Boolean) -> Unit,
   onToggleHideBlockedCallLog: (Boolean) -> Unit,
@@ -85,6 +87,7 @@ fun ZenSettingsScreen(
   onCheckForUpdates: () -> Unit,
   onDownloadAndInstallUpdate: () -> Unit,
   onOpenOnboardingWizard: () -> Unit,
+  onApplyZenWallpaper: ((Boolean) -> Unit) -> Unit,
   onPreviewZenShield: () -> Unit
 ) {
   var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
@@ -187,6 +190,14 @@ fun ZenSettingsScreen(
             onPlayBambooTap()
             onToggleNotificationBlocker(it)
           },
+          onToggleBlockNotificationShade = {
+            onPlayBambooTap()
+            onToggleBlockNotificationShade(it)
+          },
+          onSweepNotificationsNow = {
+            onPlayWaterDrop()
+            onSweepNotificationsNow()
+          },
           onToggleZenDnd = {
             onPlayBambooTap()
             onToggleZenDnd(it)
@@ -247,6 +258,7 @@ fun ZenSettingsScreen(
           onCheckForUpdates = onCheckForUpdates,
           onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
           onOpenOnboardingWizard = onOpenOnboardingWizard,
+          onApplyZenWallpaper = onApplyZenWallpaper,
           onPreviewZenShield = onPreviewZenShield
         )
       }
@@ -375,6 +387,8 @@ private fun ProtectionTab(
   uiState: CalmaUiState,
   onToggleAppBlocker: (Boolean) -> Unit,
   onToggleNotificationBlocker: (Boolean) -> Unit,
+  onToggleBlockNotificationShade: (Boolean) -> Unit,
+  onSweepNotificationsNow: () -> Unit,
   onToggleZenDnd: (Boolean) -> Unit,
   onToggleCallFilter: (Boolean) -> Unit,
   onToggleHideBlockedCallLog: (Boolean) -> Unit,
@@ -528,6 +542,36 @@ private fun ProtectionTab(
         onCheckedChange = onToggleNotificationBlocker
       )
 
+      if (status.isNotificationListenerEnabled) {
+        OutlinedButton(
+          onClick = onSweepNotificationsNow,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "Limpiar cortina de notificaciones ahora",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
+      }
+
+      HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+
+      ZenSwitchRow(
+        label = "Cerrar cortina al bajar (Modo estricto)",
+        subtitle = "Impide abrir la cortina de notificaciones (se pausa aquí en Ajustes)",
+        checked = settings.blockNotificationShade && status.isAccessibilityEnabled,
+        onCheckedChange = { enabled ->
+          if (enabled && !status.isAccessibilityEnabled) {
+            onOpenAccessibilitySettings()
+          } else {
+            onToggleBlockNotificationShade(enabled)
+          }
+        }
+      )
+
       HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 
       if (!status.hasDndAccess) {
@@ -546,8 +590,8 @@ private fun ProtectionTab(
       }
 
       ZenSwitchRow(
-        label = "Silencio Zen (sin avisos emergentes)",
-        subtitle = "Suprime banners y pantalla encendida; solo suenan contactos y alarmas",
+        label = "Silencio Zen (ocultar avisos y barra)",
+        subtitle = "Oculta iconos, badges, pantalla de bloqueo y cortina; solo pasan contactos y alarmas",
         checked = settings.zenDndEnabled && status.hasDndAccess,
         onCheckedChange = { enabled ->
           if (enabled && !status.hasDndAccess) {
@@ -653,10 +697,12 @@ private fun AmbienceTab(
   onCheckForUpdates: () -> Unit,
   onDownloadAndInstallUpdate: () -> Unit,
   onOpenOnboardingWizard: () -> Unit,
+  onApplyZenWallpaper: ((Boolean) -> Unit) -> Unit,
   onPreviewZenShield: () -> Unit
 ) {
   val settings = uiState.settings
   var intentionDraft by remember(settings.calmIntention) { mutableStateOf(settings.calmIntention) }
+  var wallpaperStatus by remember { mutableStateOf<String?>(null) }
 
   Column(
     modifier = Modifier
@@ -786,10 +832,10 @@ private fun AmbienceTab(
       }
     }
 
-    // Tema visual
+    // Tema visual y fondo real del teléfono (bloqueo e inicio)
     ZenCard {
       Text(
-        text = "Paleta de calma",
+        text = "Paleta de calma y pantalla de bloqueo",
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onBackground
       )
@@ -810,6 +856,27 @@ private fun AmbienceTab(
             modifier = Modifier.weight(1f)
           )
         }
+      }
+      OutlinedButton(
+        onClick = {
+          wallpaperStatus = "Aplicando fondo zen…"
+          onApplyZenWallpaper { ok ->
+            wallpaperStatus = if (ok) {
+              "✓ Fondo Zen aplicado a bloqueo e inicio"
+            } else {
+              "No se pudo cambiar el fondo automáticamente"
+            }
+          }
+        },
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text(
+          text = wallpaperStatus ?: "Aplicar fondo Zen a pantalla de bloqueo e inicio",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary
+        )
       }
     }
 

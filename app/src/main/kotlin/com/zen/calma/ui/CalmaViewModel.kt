@@ -12,6 +12,8 @@ import com.zen.calma.data.ProtectionStatusHelper
 import com.zen.calma.data.UpdateCheckOutcome
 import com.zen.calma.data.ZenDndHelper
 import com.zen.calma.data.ZenPreferences
+import com.zen.calma.data.ZenWallpaperHelper
+import com.zen.calma.service.ZenNotificationBlockerService
 import com.zen.calma.domain.AvailableRelease
 import com.zen.calma.domain.FocusTrackerState
 import com.zen.calma.domain.HabitTemplate
@@ -175,6 +177,27 @@ class CalmaViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setNotificationBlockerEnabled(enabled: Boolean) {
     preferences.setNotificationBlockerEnabled(enabled)
+    if (enabled) {
+      ZenNotificationBlockerService.triggerImmediateSweep()
+    }
+  }
+
+  fun setBlockNotificationShade(enabled: Boolean) {
+    preferences.setBlockNotificationShade(enabled)
+  }
+
+  fun sweepNotificationsNow(): Int {
+    return ZenNotificationBlockerService.triggerImmediateSweep()
+  }
+
+  fun applyZenWallpaper(onDone: (Boolean) -> Unit) {
+    val mode = preferences.currentSettings().themeMode
+    viewModelScope.launch {
+      val ok = withContext(Dispatchers.IO) {
+        ZenWallpaperHelper.applyZenWallpaper(getApplication(), mode)
+      }
+      onDone(ok)
+    }
   }
 
   fun setZenDndEnabled(enabled: Boolean) {

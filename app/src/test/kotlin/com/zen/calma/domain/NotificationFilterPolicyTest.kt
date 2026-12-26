@@ -90,4 +90,36 @@ class NotificationFilterPolicyTest {
       )
     )
   }
+
+  @Test
+  fun detectsNotificationShadeWithoutTriggeringOnVolumeOrLockscreen() {
+    assertTrue(
+      NotificationFilterPolicy.isNotificationShadeEvent(
+        packageName = "com.android.systemui",
+        className = "android.widget.FrameLayout",
+        windowTexts = listOf("Barra de notificaciones")
+      )
+    )
+    assertTrue(
+      NotificationFilterPolicy.isNotificationShadeEvent(
+        packageName = "com.android.systemui",
+        className = "com.android.systemui.shade.NotificationShadeWindowView",
+        windowTexts = emptyList()
+      )
+    )
+    assertFalse(
+      NotificationFilterPolicy.isNotificationShadeEvent(
+        packageName = "com.android.systemui",
+        className = "com.android.systemui.volume.VolumeDialogImpl",
+        windowTexts = listOf("Volumen")
+      )
+    )
+    assertFalse(
+      NotificationFilterPolicy.isNotificationShadeEvent(
+        packageName = "com.android.systemui",
+        className = "com.android.keyguard.KeyguardStatusView",
+        windowTexts = listOf("Notificaciones")
+      )
+    )
+  }
 }

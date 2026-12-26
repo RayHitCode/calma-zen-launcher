@@ -13,6 +13,9 @@
     <!-- Necesario para silenciar avisos emergentes con No Molestar selectivo (solo contactos y alarmas) -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
+    <!-- Permite aplicar el fondo zen minimalista a tu pantalla de bloqueo e inicio en 1 toque -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
     <!-- Necesario únicamente para comprobar y descargar actualizaciones desde tu GitHub Releases -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

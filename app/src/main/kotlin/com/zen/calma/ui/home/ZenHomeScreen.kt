@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,7 +123,22 @@ fun ZenHomeScreen(
     ZenAmbientSound.SOFT_BOWL -> "♪ Cuenco"
   }
 
-  Box(modifier = Modifier.fillMaxSize()) {
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .pointerInput(Unit) {
+        var totalDragX = 0f
+        detectHorizontalDragGestures(
+          onDragStart = { totalDragX = 0f },
+          onHorizontalDrag = { _, dragAmount -> totalDragX += dragAmount },
+          onDragEnd = {
+            if (totalDragX < -120f) {
+              onOpenFocusHub(0)
+            }
+          }
+        )
+      }
+  ) {
     ZenAnimatedBackground(
       motion = settings.backgroundMotion,
       onWaterTouch = onWaterTouch

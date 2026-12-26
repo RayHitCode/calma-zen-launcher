@@ -18,7 +18,9 @@ object NotificationFilterPolicy {
     "com.android.settings",
     "com.android.emergency",
     "com.android.cellbroadcastreceiver",
-    "com.google.android.cellbroadcastreceiver"
+    "com.google.android.cellbroadcastreceiver",
+    "com.motorola.ccc.ota",
+    "com.android.providers.downloads"
   )
 
   fun shouldCancelNotification(
@@ -38,12 +40,48 @@ object NotificationFilterPolicy {
     // Jamás cancelamos llamadas ni alarmas del sistema
     if (category == "call" || category == "alarm") return false
 
-    // Para notificaciones normales (descartables) de cualquier app prohibida -> cancelar siempre.
-    // Para notificaciones persistentes (ongoing) solo cancelamos categorías sociales/mensajes/promos.
+    // Cualquier notificación de una app prohibida se limpia al instante
+    // (solo respetamos servicios persistentes críticos no sociales del sistema)
     return !isOngoing ||
+      category == null ||
       category == "social" ||
       category == "msg" ||
       category == "promo" ||
-      category == "recommendation"
+      category == "recommendation" ||
+      category == "email" ||
+      category == "event"
+  }
+
+  /**
+   * Detecta con seguridad si el evento de accesibilidad corresponde a abrir la cortina
+   * de notificaciones (sin afectar nunca pantalla de bloqueo, volumen ni menú de apagado).
+   */
+  fun isNotificationShadeEvent(
+    packageName: String?,
+    className: String?,
+    windowTexts: List<String>
+  ): Boolean {
+    if (packageName != "com.android.systemui") return false
+    val cls = className?.lowercase().orEmpty()
+    val forbiddenSafetyClasses = listOf(
+      "keyguard", "lock", "volume", "power", "globalactions", "biometric", "screenshot", "dialog"
+    )
+    if (forbiddenSafetyClasses.any { cls.contains(it) }) return false
+
+    val joinedText = windowTexts.joinToString(" ").lowercase()
+    if (joinedText.contains("volumen") || joinedText.contains("volume") || joinedText.contains("apagar")) {
+      return false
+    }
+
+    val isShadeText = joinedText.contains("notific") ||
+      joinedText.contains("ajustes rápidos") ||
+      joinedText.contains("quick settings") ||
+      joinedText.contains("shade")
+
+    val isShadeClass = cls.contains("notificationshade") ||
+      cls.contains("statusbarwindow") ||
+      cls.contains("shadewindow")
+
+    return isShadeText || isShadeClass
   }
 }

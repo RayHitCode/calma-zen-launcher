@@ -2,11 +2,13 @@ package com.zen.calma.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import com.zen.calma.data.InstalledAppsRepository
 import com.zen.calma.data.ZenPreferences
 import com.zen.calma.domain.FocusPolicy
+import com.zen.calma.domain.NotificationFilterPolicy
 import com.zen.calma.shield.ZenShieldActivity
 
 class ZenAppBlockerService : AccessibilityService() {
@@ -23,6 +25,7 @@ class ZenAppBlockerService : AccessibilityService() {
   private var lastCacheRefreshMs: Long = 0L
   private var lastBlockedPackage: String? = null
   private var lastBlockedElapsedMs: Long = 0L
+  private var lastShadeDismissMs: Long = 0L
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -42,18 +45,43 @@ class ZenAppBlockerService : AccessibilityService() {
       appsRepository = InstalledAppsRepository(applicationContext)
     }
 
-    refreshPackageCache(force = false)
-
     val settings = preferences.currentSettings()
 
-    // Si el usuario vuelve a Calma o abre una app permitida, reiniciamos el debounce
-    // para bloquear al instante si intenta reabrir una app prohibida desde Recientes.
+    // Modo estricto opcional: cerrar la cortina de notificaciones al bajarla (Android 12+)
+    // Se pausa automáticamente mientras estés dentro de Ajustes de Calma para que nunca te quedes atrapado.
+    if (settings.blockNotificationShade &&
+      !isInCalmaSettings &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    ) {
+      val texts = event.text?.map { it.toString() }.orEmpty()
+      val isShade = NotificationFilterPolicy.isNotificationShadeEvent(
+        packageName = targetPackage,
+        className = event.className?.toString(),
+        windowTexts = texts
+      )
+      if (isShade) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastShadeDismissMs > SHADE_DEBOUNCE_MS) {
+          lastShadeDismissMs = now
+          ZenNotificationBlockerService.triggerImmediateSweep()
+          runCatching { performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) }
+        }
+        return
+      }
+    }
+
+    // Si baja la cortina en modo normal, aprovechamos para barrer cualquier notificación prohibida al instante
+    if (targetPackage == "com.android.systemui" && settings.notificationBlockerEnabled) {
+      ZenNotificationBlockerService.triggerImmediateSweep()
+    }
+
+    refreshPackageCache(force = false)
+
     if (targetPackage == packageName || targetPackage in settings.allowedPackages) {
       lastBlockedPackage = null
       return
     }
 
-    // Cierra el hueco de apps recién reinstaladas antes de que caduque la caché de 45s.
     var currentLaunchable = launchablePackages
     if (targetPackage !in currentLaunchable &&
       targetPackage !in FocusPolicy.CORE_SYSTEM_EXEMPTIONS &&
@@ -84,7 +112,6 @@ class ZenAppBlockerService : AccessibilityService() {
 
     preferences.incrementBlockedAppsToday()
 
-    // Expulsamos inmediatamente la app prohibida volviendo al launcher y mostrando la pausa zen
     runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
 
     val appLabel = appsRepository.getAppLabel(targetPackage)
@@ -118,5 +145,9 @@ class ZenAppBlockerService : AccessibilityService() {
   companion object {
     private const val CACHE_TTL_MS = 45_000L
     private const val BLOCK_DEBOUNCE_MS = 650L
+    private const val SHADE_DEBOUNCE_MS = 500L
+
+    @Volatile
+    var isInCalmaSettings: Boolean = false
   }
 }

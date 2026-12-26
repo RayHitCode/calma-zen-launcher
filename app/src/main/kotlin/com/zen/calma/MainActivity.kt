@@ -31,6 +31,7 @@ import com.zen.calma.data.ContactsLookupHelper
 import com.zen.calma.data.ProtectionStatusHelper
 import com.zen.calma.data.ZenDndHelper
 import com.zen.calma.domain.HabitType
+import com.zen.calma.service.ZenAppBlockerService
 import com.zen.calma.shield.ZenShieldActivity
 import com.zen.calma.ui.CalmaViewModel
 import com.zen.calma.ui.focus.ZenFocusHubScreen
@@ -103,6 +104,11 @@ class MainActivity : ComponentActivity() {
             destination = CalmaDestination.ONBOARDING
           }
         }
+      }
+
+      LaunchedEffect(destination) {
+        ZenAppBlockerService.isInCalmaSettings =
+          destination == CalmaDestination.SETTINGS || destination == CalmaDestination.ONBOARDING
       }
 
       LaunchedEffect(settings.ambientSound, settings.ambientVolume, isActivityResumed) {
@@ -349,6 +355,8 @@ class MainActivity : ComponentActivity() {
                 onToggleAllowedApp = { pkg -> viewModel.toggleAllowedApp(pkg) },
                 onToggleAppBlocker = { enabled -> viewModel.setAppBlockerEnabled(enabled) },
                 onToggleNotificationBlocker = { enabled -> viewModel.setNotificationBlockerEnabled(enabled) },
+                onToggleBlockNotificationShade = { enabled -> viewModel.setBlockNotificationShade(enabled) },
+                onSweepNotificationsNow = { viewModel.sweepNotificationsNow() },
                 onToggleZenDnd = { enabled -> viewModel.setZenDndEnabled(enabled) },
                 onToggleCallFilter = { enabled -> viewModel.setCallFilterEnabled(enabled) },
                 onToggleHideBlockedCallLog = { hide -> viewModel.setHideBlockedFromCallLog(hide) },
@@ -384,6 +392,10 @@ class MainActivity : ComponentActivity() {
                   soundEngine.playBambooTap(settings.calmTouchSoundsEnabled)
                   destination = CalmaDestination.ONBOARDING
                 },
+                onApplyZenWallpaper = { onDone ->
+                  soundEngine.playWaterDrop(settings.calmTouchSoundsEnabled)
+                  viewModel.applyZenWallpaper(onDone)
+                },
                 onPreviewZenShield = { openZenShieldPreview() }
               )
             }
@@ -406,6 +418,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onPause() {
     isActivityResumed = false
+    ZenAppBlockerService.isInCalmaSettings = false
     ambientPlayer.stopPlayback()
     super.onPause()
   }

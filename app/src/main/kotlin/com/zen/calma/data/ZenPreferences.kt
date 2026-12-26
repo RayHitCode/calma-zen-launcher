@@ -68,6 +68,11 @@ class ZenPreferences private constructor(context: Context) {
     _settings.value = loadSettings()
   }
 
+  fun setBlockNotificationShade(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_BLOCK_NOTIFICATION_SHADE, enabled).apply()
+    _settings.value = loadSettings()
+  }
+
   fun setZenDndEnabled(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_ZEN_DND_ENABLED, enabled).apply()
     _settings.value = loadSettings()
@@ -184,6 +189,7 @@ class ZenPreferences private constructor(context: Context) {
       allowedPackages = prefs.getStringSet(KEY_ALLOWED_PACKAGES, emptySet())?.toSet() ?: emptySet(),
       appBlockerEnabled = prefs.getBoolean(KEY_APP_BLOCKER_ENABLED, true),
       notificationBlockerEnabled = prefs.getBoolean(KEY_NOTIFICATION_BLOCKER_ENABLED, true),
+      blockNotificationShade = prefs.getBoolean(KEY_BLOCK_NOTIFICATION_SHADE, false),
       zenDndEnabled = prefs.getBoolean(KEY_ZEN_DND_ENABLED, false),
       callFilterEnabled = prefs.getBoolean(KEY_CALL_FILTER_ENABLED, true),
       hideBlockedFromCallLog = prefs.getBoolean(KEY_HIDE_BLOCKED_CALL_LOG, false),
@@ -212,6 +218,7 @@ class ZenPreferences private constructor(context: Context) {
     private const val KEY_ALLOWED_PACKAGES = "allowed_packages"
     private const val KEY_APP_BLOCKER_ENABLED = "app_blocker_enabled"
     private const val KEY_NOTIFICATION_BLOCKER_ENABLED = "notification_blocker_enabled"
+    private const val KEY_BLOCK_NOTIFICATION_SHADE = "block_notification_shade"
     private const val KEY_ZEN_DND_ENABLED = "zen_dnd_enabled"
     private const val KEY_CALL_FILTER_ENABLED = "call_filter_enabled"
     private const val KEY_HIDE_BLOCKED_CALL_LOG = "hide_blocked_call_log"

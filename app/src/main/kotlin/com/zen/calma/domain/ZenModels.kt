@@ -29,6 +29,7 @@ data class ZenSettings(
   val allowedPackages: Set<String> = emptySet(),
   val appBlockerEnabled: Boolean = true,
   val notificationBlockerEnabled: Boolean = true,
+  val blockNotificationShade: Boolean = false,
   val zenDndEnabled: Boolean = false,
   val callFilterEnabled: Boolean = true,
   val hideBlockedFromCallLog: Boolean = false,
